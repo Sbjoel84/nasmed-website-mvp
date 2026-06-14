@@ -88,7 +88,10 @@ export default function HomePage() {
             <span className="text-[8px]" style={{ animation: 'pulse-dot 2s infinite' }}>●</span>
             Established 1994
           </div>
-          <h1
+          <h1 className="text-white/90 font-heading text-[32px] font-bold tracking-[0.08em] uppercase mb-4">
+            Nigeria Association of Sports Medicine (NASMED)
+          </h1>
+          <h2
             className="font-heading text-white font-bold leading-[1.12] mb-6 [&>em]:text-nasmed-green-light [&>em]:not-italic"
             style={{ fontSize: 'clamp(34px, 5vw, 60px)' }}
             dangerouslySetInnerHTML={{ __html: heroSlides[activeSlide].title }}
