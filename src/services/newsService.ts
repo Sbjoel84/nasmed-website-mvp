@@ -1,4 +1,6 @@
-import supabase from '../lib/supabaseClient';
+import db from '../lib/neonClient';
+import { poll } from '../lib/poll';
+import { uploadFile } from '../lib/storage';
 
 export interface NewsPost {
   id: string;
@@ -41,7 +43,7 @@ export interface Poster {
 
 export const newsService = {
   async getAllPosts(): Promise<NewsPost[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('news_posts')
       .select('*')
       .eq('published', true)
@@ -51,7 +53,7 @@ export const newsService = {
   },
 
   async getAllPostsAdmin(): Promise<NewsPost[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('news_posts')
       .select('*')
       .order('created_at', { ascending: false });
@@ -60,7 +62,7 @@ export const newsService = {
   },
 
   async getAllEvents(): Promise<NewsEvent[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('events')
       .select('*')
       .eq('published', true)
@@ -70,7 +72,7 @@ export const newsService = {
   },
 
   async getAllEventsAdmin(): Promise<NewsEvent[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('events')
       .select('*')
       .order('event_date', { ascending: true });
@@ -79,7 +81,7 @@ export const newsService = {
   },
 
   async createPost(post: Omit<NewsPost, 'id' | 'created_at'>): Promise<NewsPost> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('news_posts')
       .insert(post)
       .select()
@@ -89,7 +91,7 @@ export const newsService = {
   },
 
   async updatePost(id: string, updates: Partial<NewsPost>): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('news_posts')
       .update(updates)
       .eq('id', id);
@@ -97,7 +99,7 @@ export const newsService = {
   },
 
   async deletePost(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('news_posts')
       .delete()
       .eq('id', id);
@@ -105,7 +107,7 @@ export const newsService = {
   },
 
   async createEvent(event: Omit<NewsEvent, 'id' | 'created_at'>): Promise<NewsEvent> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('events')
       .insert(event)
       .select()
@@ -115,7 +117,7 @@ export const newsService = {
   },
 
   async updateEvent(id: string, updates: Partial<NewsEvent>): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('events')
       .update(updates)
       .eq('id', id);
@@ -123,7 +125,7 @@ export const newsService = {
   },
 
   async deleteEvent(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('events')
       .delete()
       .eq('id', id);
@@ -131,7 +133,7 @@ export const newsService = {
   },
 
   async getAllPosters(): Promise<Poster[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('posters')
       .select('*')
       .eq('published', true)
@@ -141,7 +143,7 @@ export const newsService = {
   },
 
   async getAllPostersAdmin(): Promise<Poster[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('posters')
       .select('*')
       .order('created_at', { ascending: false });
@@ -150,13 +152,8 @@ export const newsService = {
   },
 
   async createPoster(poster: Omit<Poster, 'id' | 'created_at'>, imageFile: File): Promise<Poster> {
-    const fileName = `${Date.now()}-${imageFile.name}`;
-    const { error: uploadError } = await supabase.storage
-      .from('posters')
-      .upload(fileName, imageFile);
-    if (uploadError) throw uploadError;
-    const { data: { publicUrl } } = supabase.storage.from('posters').getPublicUrl(fileName);
-    const { data, error } = await supabase
+    const publicUrl = await uploadFile('posters', `${Date.now()}-${imageFile.name}`, imageFile);
+    const { data, error } = await db
       .from('posters')
       .insert({ ...poster, image_url: publicUrl })
       .select()
@@ -166,42 +163,29 @@ export const newsService = {
   },
 
   async updatePoster(id: string, updates: Partial<Omit<Poster, 'id' | 'created_at'>>): Promise<void> {
-    const { error } = await supabase.from('posters').update(updates).eq('id', id);
+    const { error } = await db.from('posters').update(updates).eq('id', id);
     if (error) throw error;
   },
 
   async deletePoster(id: string): Promise<void> {
-    const { error } = await supabase.from('posters').delete().eq('id', id);
+    const { error } = await db.from('posters').delete().eq('id', id);
     if (error) throw error;
   },
 
   subscribeToPosterChanges(callback: (payload: unknown) => void) {
-    return supabase
-      .channel('posters-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'posters' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 
   subscribeToPostChanges(callback: (payload: unknown) => void) {
-    return supabase
-      .channel('news-posts-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'news_posts' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 
   async uploadEventFlier(file: File): Promise<string> {
-    const fileName = `event-fliers/${Date.now()}-${file.name}`;
-    const { error: uploadError } = await supabase.storage.from('posters').upload(fileName, file);
-    if (uploadError) throw uploadError;
-    const { data: { publicUrl } } = supabase.storage.from('posters').getPublicUrl(fileName);
-    return publicUrl;
+    return uploadFile('posters', `event-fliers/${Date.now()}-${file.name}`, file);
   },
 
   subscribeToEventChanges(callback: (payload: unknown) => void) {
-    return supabase
-      .channel('events-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'events' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 };
 

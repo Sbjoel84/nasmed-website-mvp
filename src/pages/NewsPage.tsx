@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
-import supabase from "@/lib/supabaseClient";
+import { uploadFile } from "@/lib/storage";
 import newsService, { NewsPost, NewsEvent, Poster } from "@/services/newsService";
 import eventRegistrationService from "@/services/eventRegistrationService";
 import transactionService from "@/services/transactionService";
@@ -79,9 +79,7 @@ export default function NewsPage() {
     });
 
     return () => {
-      supabase.removeChannel(postSub);
-      supabase.removeChannel(eventSub);
-      supabase.removeChannel(posterSub);
+      [postSub, eventSub, posterSub].forEach(sub => sub.unsubscribe());
     };
   }, []);
 
@@ -137,9 +135,7 @@ export default function NewsPage() {
       const ext = file.name.split(".").pop();
       const slug = `${Date.now()}-${name.trim().replace(/\s+/g, "-").toLowerCase()}`;
       const fileName = `event-receipts/${slug}.${ext}`;
-      const { error: uploadErr } = await supabase.storage.from("receipts").upload(fileName, file, { upsert: true });
-      if (uploadErr) throw new Error(`Upload failed: ${uploadErr.message}`);
-      const { data: { publicUrl } } = supabase.storage.from("receipts").getPublicUrl(fileName);
+      const publicUrl = await uploadFile("receipts", fileName, file);
       setBankReceiptUrl(publicUrl);
       setBankReceiptName(file.name);
       toast.success("Receipt attached. Now click Submit to complete your registration.");

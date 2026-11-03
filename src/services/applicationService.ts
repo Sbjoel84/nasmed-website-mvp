@@ -1,4 +1,5 @@
-import supabase from '../lib/supabaseClient';
+import db from '../lib/neonClient';
+import { poll } from '../lib/poll';
 
 export interface Application {
   id: string;
@@ -25,7 +26,7 @@ export interface Application {
 
 export const applicationService = {
   async getAll(): Promise<Application[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('applications')
       .select('*')
       .order('created_at', { ascending: false });
@@ -36,7 +37,7 @@ export const applicationService = {
 
   async checkTableExists(): Promise<{ exists: boolean; error?: string }> {
     try {
-      const { error } = await supabase
+      const { error } = await db
         .from('applications')
         .select('id', { count: 'exact' })
         .limit(1);
@@ -53,7 +54,7 @@ export const applicationService = {
   },
 
   async getById(id: string): Promise<Application | null> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('applications')
       .select('*')
       .eq('id', id)
@@ -64,7 +65,7 @@ export const applicationService = {
   },
 
   async getPending(): Promise<Application[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('applications')
       .select('*')
       .eq('status', 'pending')
@@ -78,9 +79,10 @@ export const applicationService = {
     // Do NOT include status/payment_status in the insert body — rely on column
     // DEFAULT ('pending') so PostgREST never has to look them up in its schema
     // cache.  This avoids PGRST204 when the cache is stale after schema changes.
-    const { data, error } = await supabase
-      .from('applications')
-      .insert({
+    // Applicants are anonymous and RLS doesn't let them read applications back, so
+    // generate the id here and insert without RETURNING.
+    const row = {
+        id: crypto.randomUUID(),
         full_name: application.full_name,
         email: application.email,
         phone: application.phone,
@@ -96,19 +98,18 @@ export const applicationService = {
         referee2_email: application.referee2_email,
         referee2_phone: application.referee2_phone,
         statement: application.statement,
-      })
-      .select()
-      .single();
+    };
+    const { error } = await db.from('applications').insert(row);
 
     if (error) {
       console.error('❌ applicationService.create error:', JSON.stringify({ code: error.code, message: error.message, details: error.details, hint: error.hint }));
       throw error;
     }
-    return data;
+    return { ...row, created_at: new Date().toISOString(), status: 'pending', payment_status: 'pending' } as Application;
   },
 
   async updateStatus(id: string, status: 'pending' | 'approved' | 'rejected'): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('applications')
       .update({ status })
       .eq('id', id);
@@ -117,16 +118,16 @@ export const applicationService = {
   },
 
   async updatePayment(id: string, paymentRef: string, paymentMethod: string): Promise<void> {
-    const { error } = await supabase
-      .from('applications')
-      .update({ payment_ref: paymentRef, payment_method: paymentMethod, payment_status: 'paid' })
-      .eq('id', id);
+    // Applicants can't update applications directly (RLS); this function only sets payment fields.
+    const { error } = await db.rpc('record_application_payment', {
+      app_id: id, ref: paymentRef, method: paymentMethod,
+    });
 
     if (error) throw error;
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('applications')
       .delete()
       .eq('id', id);
@@ -135,10 +136,7 @@ export const applicationService = {
   },
 
   subscribeToChanges(callback: (payload: any) => void) {
-    return supabase
-      .channel('applications-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'applications' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 };
 

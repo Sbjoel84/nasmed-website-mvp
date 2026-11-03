@@ -1,33 +1,19 @@
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import logo from "@/assets/nasmed-logo.png";
 import authService from "@/lib/authService";
-import supabase from "@/lib/supabaseClient";
 
 export default function ResetPasswordPage() {
   const navigate = useNavigate();
-  const [ready, setReady] = useState(false);
+  // Neon Auth's reset email links to /reset-password?token=... (or ?error=INVALID_TOKEN).
+  const [searchParams] = useSearchParams();
+  const token = searchParams.get("token");
+  const ready = !!token && !searchParams.get("error");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    // Supabase fires PASSWORD_RECOVERY after processing the token in the URL hash
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") {
-        setReady(true);
-      }
-    });
-
-    // Also check if a session already exists (token was processed before component mounted)
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) setReady(true);
-    });
-
-    return () => subscription.unsubscribe();
-  }, []);
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,7 +22,7 @@ export default function ResetPasswordPage() {
     if (newPassword !== confirmPassword) { setError("Passwords do not match."); return; }
 
     setIsSubmitting(true);
-    const { error } = await authService.updatePassword(newPassword);
+    const { error } = await authService.resetPasswordWithToken(token!, newPassword);
     setIsSubmitting(false);
 
     if (error) {
@@ -58,10 +44,9 @@ export default function ResetPasswordPage() {
 
         {!ready ? (
           <div className="text-center py-8">
-            <div className="w-10 h-10 border-[3px] border-nasmed-green border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-            <p className="text-nasmed-text-muted text-sm">Verifying reset link…</p>
+            <p className="text-nasmed-text-muted text-sm">This reset link is invalid or has expired.</p>
             <p className="text-[12px] text-nasmed-text-muted mt-2">
-              If this takes too long, your link may have expired.{" "}
+              {" "}
               <button
                 onClick={() => navigate("/member-login")}
                 className="text-nasmed-mid-blue hover:underline bg-transparent border-none cursor-pointer text-[12px]"

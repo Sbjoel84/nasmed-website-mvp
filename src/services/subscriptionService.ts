@@ -1,4 +1,5 @@
-import supabase from '../lib/supabaseClient';
+import db from '../lib/neonClient';
+import { poll } from '../lib/poll';
 
 export interface Subscription {
   id: string;
@@ -13,7 +14,7 @@ export interface Subscription {
 
 export const subscriptionService = {
   async getAll(): Promise<Subscription[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('subscriptions')
       .select('*')
       .order('created_at', { ascending: false });
@@ -22,7 +23,7 @@ export const subscriptionService = {
   },
 
   async create(sub: Omit<Subscription, 'id' | 'created_at'>): Promise<Subscription> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('subscriptions')
       .insert(sub)
       .select()
@@ -32,7 +33,7 @@ export const subscriptionService = {
   },
 
   async updateStatus(id: string, status: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('subscriptions')
       .update({ status })
       .eq('id', id);
@@ -40,10 +41,7 @@ export const subscriptionService = {
   },
 
   subscribeToChanges(callback: (payload: unknown) => void) {
-    return supabase
-      .channel('subscriptions-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'subscriptions' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 };
 

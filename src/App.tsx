@@ -21,7 +21,6 @@ import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute, PublicRoute } from "@/components/ProtectedRoute";
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
-import "@/lib/supabaseSetup"; // Run diagnostics on app load
 
 const queryClient = new QueryClient();
 

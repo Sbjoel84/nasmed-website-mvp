@@ -1,4 +1,5 @@
-import supabase from '../lib/supabaseClient';
+import db from '../lib/neonClient';
+import { poll } from '../lib/poll';
 
 export interface EventRegistration {
   id: string;
@@ -19,7 +20,7 @@ export interface EventRegistration {
 
 export const eventRegistrationService = {
   async getAll(): Promise<EventRegistration[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('event_registrations')
       .select('*')
       .order('created_at', { ascending: false });
@@ -28,17 +29,16 @@ export const eventRegistrationService = {
   },
 
   async create(reg: Omit<EventRegistration, 'id' | 'created_at'>): Promise<EventRegistration> {
-    const { data, error } = await supabase
-      .from('event_registrations')
-      .insert(reg)
-      .select()
-      .single();
+    // Registrants may be anonymous and can't read registrations back (RLS),
+    // so generate the id here and insert without RETURNING.
+    const row = { ...reg, id: crypto.randomUUID() };
+    const { error } = await db.from('event_registrations').insert(row);
     if (error) throw error;
-    return data;
+    return { ...row, created_at: new Date().toISOString() } as EventRegistration;
   },
 
   async updateStatus(id: string, status: EventRegistration['status']): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('event_registrations')
       .update({ status })
       .eq('id', id);
@@ -46,10 +46,7 @@ export const eventRegistrationService = {
   },
 
   subscribeToChanges(callback: (payload: unknown) => void) {
-    return supabase
-      .channel('event-registrations-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_registrations' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 };
 

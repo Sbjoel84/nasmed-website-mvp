@@ -59,7 +59,7 @@ export default function MemberDashboardPage() {
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   // Password
-  const [pwForm, setPwForm] = useState({ newPw: "", confirm: "" });
+  const [pwForm, setPwForm] = useState({ current: "", newPw: "", confirm: "" });
   const [pwLoading, setPwLoading] = useState(false);
   const [pwError, setPwError] = useState("");
 
@@ -148,14 +148,15 @@ export default function MemberDashboardPage() {
 
   const handleChangePassword = async () => {
     setPwError("");
+    if (!pwForm.current) { setPwError("Current password is required."); return; }
     if (!pwForm.newPw || pwForm.newPw.length < 8) { setPwError("Password must be at least 8 characters."); return; }
     if (pwForm.newPw !== pwForm.confirm) { setPwError("Passwords do not match."); return; }
     setPwLoading(true);
     try {
-      const { error } = await updatePassword(pwForm.newPw);
+      const { error } = await updatePassword(pwForm.newPw, pwForm.current);
       if (error) { setPwError(error); return; }
       toast.success("Password changed successfully!");
-      setPwForm({ newPw: "", confirm: "" });
+      setPwForm({ current: "", newPw: "", confirm: "" });
     } finally {
       setPwLoading(false);
     }
@@ -517,6 +518,17 @@ export default function MemberDashboardPage() {
             <div className="bg-white rounded-[14px] p-8 shadow-sm max-w-[460px]">
               <div className="space-y-5">
                 <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-nasmed-navy">Current Password <span className="text-red-500">*</span></label>
+                  <input
+                    type="password"
+                    value={pwForm.current}
+                    onChange={e => { setPwForm(p => ({ ...p, current: e.target.value })); setPwError(""); }}
+                    placeholder="Your current password"
+                    autoComplete="current-password"
+                    className="py-2.5 px-3.5 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
                   <label className="text-[13px] font-semibold text-nasmed-navy">New Password <span className="text-red-500">*</span></label>
                   <input
                     type="password"
@@ -554,7 +566,7 @@ export default function MemberDashboardPage() {
 
                 <button
                   onClick={handleChangePassword}
-                  disabled={pwLoading || !pwForm.newPw || !pwForm.confirm}
+                  disabled={pwLoading || !pwForm.current || !pwForm.newPw || !pwForm.confirm}
                   className="w-full bg-nasmed-green text-white border-none py-3 rounded-lg text-[15px] font-semibold cursor-pointer hover:bg-nasmed-green-light transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {pwLoading ? "Updating…" : "Update Password"}

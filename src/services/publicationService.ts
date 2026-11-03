@@ -1,4 +1,6 @@
-import supabase from '../lib/supabaseClient';
+import db from '../lib/neonClient';
+import { poll } from '../lib/poll';
+import { uploadFile } from '../lib/storage';
 
 export interface Publication {
   id: string;
@@ -17,7 +19,7 @@ export interface Publication {
 
 export const publicationService = {
   async getAll(): Promise<Publication[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('publications')
       .select('*')
       .order('created_at', { ascending: false });
@@ -27,7 +29,7 @@ export const publicationService = {
   },
 
   async getPublished(): Promise<Publication[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('publications')
       .select('*')
       .eq('status', 'published')
@@ -38,7 +40,7 @@ export const publicationService = {
   },
 
   async getById(id: string): Promise<Publication | null> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('publications')
       .select('*')
       .eq('id', id)
@@ -52,21 +54,10 @@ export const publicationService = {
     let fileUrl = '';
 
     if (file) {
-      const fileName = `${Date.now()}-${file.name}`;
-      const { error: uploadError } = await supabase.storage
-        .from('publications')
-        .upload(fileName, file);
-
-      if (uploadError) throw uploadError;
-
-      const { data: { publicUrl } } = supabase.storage
-        .from('publications')
-        .getPublicUrl(fileName);
-
-      fileUrl = publicUrl;
+      fileUrl = await uploadFile('publications', `${Date.now()}-${file.name}`, file);
     }
 
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('publications')
       .insert({
         title: publication.title,
@@ -85,7 +76,7 @@ export const publicationService = {
   },
 
   async update(id: string, updates: Partial<Publication>): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('publications')
       .update(updates)
       .eq('id', id);
@@ -94,7 +85,7 @@ export const publicationService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('publications')
       .delete()
       .eq('id', id);
@@ -103,25 +94,12 @@ export const publicationService = {
   },
 
   async incrementDownloads(id: string): Promise<void> {
-    const { data } = await supabase
-      .from('publications')
-      .select('downloads')
-      .eq('id', id)
-      .single();
-
-    if (data) {
-      await supabase
-        .from('publications')
-        .update({ downloads: data.downloads + 1 })
-        .eq('id', id);
-    }
+    // Members can't update publications directly (RLS); this function only bumps the counter.
+    await db.rpc('increment_publication_downloads', { pub_id: id });
   },
 
   subscribeToChanges(callback: (payload: any) => void) {
-    return supabase
-      .channel('publications-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'publications' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 };
 

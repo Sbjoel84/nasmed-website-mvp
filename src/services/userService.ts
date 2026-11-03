@@ -1,4 +1,5 @@
-import supabase from '../lib/supabaseClient';
+import db from '../lib/neonClient';
+import { poll } from '../lib/poll';
 
 export interface Profile {
   id: string;
@@ -20,7 +21,7 @@ export interface Profile {
 
 export const userService = {
   async getAll(): Promise<Profile[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('profiles')
       .select('*')
       .order('created_at', { ascending: false });
@@ -30,7 +31,7 @@ export const userService = {
   },
 
   async getById(id: string): Promise<Profile | null> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('profiles')
       .select('*')
       .eq('id', id)
@@ -41,7 +42,7 @@ export const userService = {
   },
 
   async getMembers(): Promise<Profile[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('profiles')
       .select('*')
       .eq('role', 'member')
@@ -53,7 +54,7 @@ export const userService = {
   },
 
   async create(profile: Omit<Profile, 'id' | 'created_at'>): Promise<Profile> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('profiles')
       .insert(profile)
       .select()
@@ -64,7 +65,7 @@ export const userService = {
   },
 
   async update(id: string, updates: Partial<Profile>): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('profiles')
       .update(updates)
       .eq('id', id);
@@ -73,7 +74,7 @@ export const userService = {
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('profiles')
       .delete()
       .eq('id', id);
@@ -82,7 +83,7 @@ export const userService = {
   },
 
   async updateStatus(id: string, status: 'active' | 'inactive' | 'suspended'): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('profiles')
       .update({ status })
       .eq('id', id);
@@ -91,10 +92,7 @@ export const userService = {
   },
 
   subscribeToChanges(callback: (payload: any) => void) {
-    return supabase
-      .channel('profiles-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 };
 

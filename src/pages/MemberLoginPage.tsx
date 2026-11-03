@@ -9,7 +9,7 @@ import { publicationService, Publication } from "@/services/publicationService";
 import authService from "@/lib/authService";
 
 export default function MemberLoginPage() {
-  const { user, signIn, loading: authLoading, isAdmin, updatePassword, markPasswordChanged, mustChangePassword, signOut } = useAuth();
+  const { user, signIn, signUp, loading: authLoading, isAdmin, updatePassword, markPasswordChanged, mustChangePassword, signOut } = useAuth();
   const navigate = useNavigate();
 
   const [credential, setCredential] = useState("");
@@ -22,6 +22,15 @@ export default function MemberLoginPage() {
   const [forgotSent, setForgotSent] = useState(false);
   const [forgotErr, setForgotErr] = useState("");
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
+
+  // Create-account mode
+  const [signupMode, setSignupMode] = useState(false);
+  const [suName, setSuName] = useState("");
+  const [suEmail, setSuEmail] = useState("");
+  const [suPass, setSuPass] = useState("");
+  const [suConf, setSuConf] = useState("");
+  const [suErr, setSuErr] = useState("");
+  const [suSubmitting, setSuSubmitting] = useState(false);
 
   const [oldPass, setOldPass] = useState("");
   const [newPass, setNewPass] = useState("");
@@ -68,6 +77,24 @@ export default function MemberLoginPage() {
     }
   };
 
+  const handleSignUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSuErr("");
+    if (!suName.trim()) { setSuErr("Please enter your full name."); return; }
+    if (suPass.length < 8) { setSuErr("Password must be at least 8 characters."); return; }
+    if (suPass !== suConf) { setSuErr("Passwords do not match."); return; }
+    setSuSubmitting(true);
+    const { error } = await signUp(suEmail.trim(), suPass, suName.trim(), "Professional Member");
+    setSuSubmitting(false);
+    if (error) {
+      setSuErr(/already registered/i.test(error) ? "An account with this email already exists. Sign in instead." : error);
+      return;
+    }
+    authService.setInitialUsername(suEmail.trim(), suName.trim()).catch(() => {});
+    toast.success("Account created! Welcome to NASMED.");
+    // The redirect effect above sends the new user to their dashboard.
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginErr("");
@@ -107,13 +134,8 @@ export default function MemberLoginPage() {
     if (newPass === oldPass) { setPassErr("New password must be different from current password."); return; }
     setPassErr("");
     setPassChanging(true);
-    const valid = await authService.verifyPassword(user!.email, oldPass);
-    if (!valid) {
-      setPassErr("Current password is incorrect.");
-      setPassChanging(false);
-      return;
-    }
-    const { error } = await updatePassword(newPass);
+    // Neon Auth checks the current password itself (returns "Current password is incorrect.").
+    const { error } = await updatePassword(newPass, oldPass);
     setPassChanging(false);
     if (error) {
       setPassErr(error);
@@ -400,15 +422,88 @@ export default function MemberLoginPage() {
           <div className="text-center mb-8">
             <img src={logo} alt="NASMED" className="w-20 h-20 rounded-full object-cover border-[3px] border-nasmed-green-light mx-auto mb-4" />
             <h2 className="font-heading text-nasmed-navy text-[26px] mb-1.5">
-              {forgotMode ? "Reset Password" : "Member Login"}
+              {signupMode ? "Create Account" : forgotMode ? "Reset Password" : "Member Login"}
             </h2>
             <p className="text-nasmed-text-muted text-sm">
-              {forgotMode ? "Enter your registered email to receive a reset link" : "Enter your NASMED credentials to access your portal"}
+              {signupMode
+                ? "Create your NASMED member portal account"
+                : forgotMode ? "Enter your registered email to receive a reset link" : "Enter your NASMED credentials to access your portal"}
             </p>
           </div>
 
-          {/* ── FORGOT PASSWORD MODE ── */}
-          {forgotMode ? (
+          {/* ── CREATE ACCOUNT MODE ── */}
+          {signupMode ? (
+            <form onSubmit={handleSignUp} className="flex flex-col gap-4">
+              {suErr && (
+                <div className="bg-red-500/10 text-red-600 py-2.5 px-3.5 rounded-lg text-[13px]">{suErr}</div>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-semibold text-nasmed-navy">Full Name</label>
+                <input
+                  type="text"
+                  value={suName}
+                  onChange={e => setSuName(e.target.value)}
+                  placeholder="e.g. Dr. Ada Okafor"
+                  autoComplete="name"
+                  className="py-2.5 px-3.5 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
+                  required
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-semibold text-nasmed-navy">Email</label>
+                <input
+                  type="email"
+                  value={suEmail}
+                  onChange={e => setSuEmail(e.target.value)}
+                  placeholder="your@email.com"
+                  autoComplete="email"
+                  className="py-2.5 px-3.5 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
+                  required
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-semibold text-nasmed-navy">Password</label>
+                <input
+                  type="password"
+                  value={suPass}
+                  onChange={e => setSuPass(e.target.value)}
+                  placeholder="Min 8 characters"
+                  autoComplete="new-password"
+                  className="py-2.5 px-3.5 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
+                  required
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-semibold text-nasmed-navy">Confirm Password</label>
+                <input
+                  type="password"
+                  value={suConf}
+                  onChange={e => setSuConf(e.target.value)}
+                  placeholder="Repeat your password"
+                  autoComplete="new-password"
+                  className="py-2.5 px-3.5 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={suSubmitting}
+                className="bg-nasmed-green text-white border-none py-3 rounded-lg text-[15px] font-semibold cursor-pointer hover:bg-nasmed-green-light transition-all w-full disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {suSubmitting ? "Creating account..." : "Create Account →"}
+              </button>
+              <p className="text-center text-sm text-nasmed-text-muted">
+                Already have an account?{" "}
+                <button
+                  type="button"
+                  onClick={() => { setSignupMode(false); setSuErr(""); }}
+                  className="text-nasmed-mid-blue font-semibold hover:underline bg-transparent border-none cursor-pointer text-sm"
+                >
+                  Sign in
+                </button>
+              </p>
+            </form>
+          ) : forgotMode ? (
             forgotSent ? (
               <div className="text-center">
                 <div className="text-5xl mb-4">📧</div>
@@ -505,7 +600,17 @@ export default function MemberLoginPage() {
                   {isSubmitting ? "Signing in..." : "Sign In →"}
                 </button>
               </form>
-              <p className="text-center text-xs text-nasmed-text-muted mt-5">
+              <p className="text-center text-sm text-nasmed-text-muted mt-5">
+                Don't have an account?{" "}
+                <button
+                  type="button"
+                  onClick={() => { setSignupMode(true); setLoginErr(""); setSuEmail(credential.includes("@") ? credential : ""); }}
+                  className="text-nasmed-mid-blue font-semibold hover:underline bg-transparent border-none cursor-pointer text-sm"
+                >
+                  Create account
+                </button>
+              </p>
+              <p className="text-center text-xs text-nasmed-text-muted mt-3">
                 If you do not have your login details, please use the forgot password option or contact the NASMED secretariat.
               </p>
             </>

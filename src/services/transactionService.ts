@@ -1,4 +1,5 @@
-import supabase from '../lib/supabaseClient';
+import db from '../lib/neonClient';
+import { poll } from '../lib/poll';
 
 export interface Transaction {
   id: string;
@@ -20,7 +21,7 @@ export interface Transaction {
 
 export const transactionService = {
   async getAll(): Promise<Transaction[]> {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from('transactions')
       .select('*')
       .order('created_at', { ascending: false });
@@ -29,17 +30,16 @@ export const transactionService = {
   },
 
   async create(txn: Omit<Transaction, 'id' | 'created_at'>): Promise<Transaction> {
-    const { data, error } = await supabase
-      .from('transactions')
-      .insert(txn)
-      .select()
-      .single();
+    // Payers may be anonymous and can't read transactions back (RLS),
+    // so generate the id here and insert without RETURNING.
+    const row = { ...txn, id: crypto.randomUUID() };
+    const { error } = await db.from('transactions').insert(row);
     if (error) throw error;
-    return data;
+    return { ...row, created_at: new Date().toISOString() } as Transaction;
   },
 
   async updateStatus(id: string, status: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('transactions')
       .update({ status })
       .eq('id', id);
@@ -47,15 +47,15 @@ export const transactionService = {
   },
 
   async updateReceiptByRef(ref: string, receiptUrl: string, receiptName: string): Promise<void> {
-    const { error } = await supabase
-      .from('transactions')
-      .update({ receipt_url: receiptUrl, receipt_name: receiptName })
-      .eq('payment_ref', ref);
+    // Payers can't update transactions directly (RLS); this function only attaches the receipt.
+    const { error } = await db.rpc('attach_transaction_receipt', {
+      ref, url: receiptUrl, name: receiptName,
+    });
     if (error) throw error;
   },
 
   async delete(id: string): Promise<void> {
-    const { error } = await supabase
+    const { error } = await db
       .from('transactions')
       .delete()
       .eq('id', id);
@@ -63,10 +63,7 @@ export const transactionService = {
   },
 
   subscribeToChanges(callback: (payload: unknown) => void) {
-    return supabase
-      .channel('transactions-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, callback)
-      .subscribe();
+    return poll(callback);
   },
 };
 

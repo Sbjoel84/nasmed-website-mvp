@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { Session } from '@supabase/supabase-js';
-import authService, { AuthUser } from '../lib/authService';
+import authService, { AuthUser, Session } from '../lib/authService';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -9,7 +8,7 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string, fullName: string, membershipType: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
-  updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
+  updatePassword: (newPassword: string, currentPassword?: string) => Promise<{ error: string | null }>;
   markPasswordChanged: () => Promise<{ error: string | null }>;
   refreshUser: () => Promise<void>;
   setUserField: (updates: Partial<AuthUser>) => void;
@@ -45,26 +44,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     initializeAuth();
 
-    const { data: { subscription } } = authService.onAuthStateChange(async (event, session) => {
-      if (event === 'SIGNED_IN' && session) {
-        // Only fetch the profile when the context has no user yet (e.g. a tab
-        // that regains focus or an external auth trigger). Explicit logins go
-        // through AuthContext.signIn which already sets both user and session,
-        // so re-fetching here would just be a wasted round-trip.
-        if (mounted) setSession(session);
-      } else if (event === 'TOKEN_REFRESHED' && session) {
-        if (mounted) setSession(session);
-      } else if (event === 'SIGNED_OUT') {
-        if (mounted) {
-          setUser(null);
-          setSession(null);
-        }
-      }
-    });
-
+    // Sign-in/sign-out in this tab update state directly (signIn/signOut below);
+    // Neon Auth keeps the session in a cookie, so a reload restores it via getSession().
     return () => {
       mounted = false;
-      subscription.unsubscribe();
     };
   }, []);
 
@@ -78,8 +61,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: null };
   };
 
-  const updatePassword = async (newPassword: string) => {
-    return authService.updatePassword(newPassword);
+  const updatePassword = async (newPassword: string, currentPassword?: string) => {
+    return authService.updatePassword(newPassword, currentPassword);
   };
 
   const markPasswordChanged = async () => {

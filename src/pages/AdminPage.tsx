@@ -5,7 +5,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import { LoadingScreen } from "@/components/ui/loading-spinner";
 import logo from "@/assets/nasmed-logo.png";
 import authService from "@/lib/authService";
-import supabase from "@/lib/supabaseClient";
 import html2canvas from "html2canvas";
 import emailjs from "@emailjs/browser";
 import { CertificateFrame } from "@/components/MembershipCertificate";
@@ -169,15 +168,15 @@ const nigerianStates = [
 
 type DisplaySubscription = { id: string; member: string; tier: string; start: string; expiry: string; status: string; amount: string };
 
-const LOCAL_ADMIN_PASSWORD = "nasmed@admin2024";
-
 export default function AdminPage() {
-  const { user, loading, signOut, isAdmin } = useAuth();
+  const { user, loading, signIn, signOut, isAdmin } = useAuth();
   const navigate = useNavigate();
 
-  const [localAuth, setLocalAuth] = useState(() => sessionStorage.getItem("nasmed_admin") === "1");
-  const [localPw, setLocalPw] = useState("");
-  const [localErr, setLocalErr] = useState("");
+  // Admin sign-in form (shown on this page when signed out)
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPw, setAdminPw] = useState("");
+  const [adminErr, setAdminErr] = useState("");
+  const [adminSigningIn, setAdminSigningIn] = useState(false);
 
   const [activeSection, setActiveSection] = useState("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -264,7 +263,9 @@ export default function AdminPage() {
   const [eposterTitle, setEposterTitle] = useState("");
   const [eposterDesc, setEposterDesc] = useState("");
 
-  const canAccess = localAuth || (!loading && isAdmin);
+  // Admin access comes only from a signed-in account whose profile role is 'admin'.
+  // The database enforces the same rule (db/rls.sql), so this is UX, not the security boundary.
+  const canAccess = !loading && isAdmin;
 
   const [approvedCreds, setApprovedCreds] = useState<{ name: string; username: string; nasmedEmail: string; memberNumber: string; password: string } | null>(null);
   const [approvingId, setApprovingId] = useState<string | null>(null);
@@ -471,48 +472,64 @@ export default function AdminPage() {
     });
 
     return () => {
-      supabase.removeChannel(appSub);
-      supabase.removeChannel(memberSub);
-      supabase.removeChannel(pubSub);
-      supabase.removeChannel(txnSub);
-      supabase.removeChannel(newsSub);
-      supabase.removeChannel(eventSub);
-      supabase.removeChannel(evRegSub);
-      supabase.removeChannel(subSub);
-      supabase.removeChannel(posterSub);
+      [appSub, memberSub, pubSub, txnSub, newsSub, eventSub, evRegSub, subSub, posterSub]
+        .forEach(sub => sub.unsubscribe());
     };
   }, [canAccess]);
 
-  if (!canAccess && !loading) {
-    const handleLocalLogin = (e: React.FormEvent) => {
+  if (!loading && !user) {
+    const handleAdminSignIn = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (localPw === LOCAL_ADMIN_PASSWORD) {
-        sessionStorage.setItem("nasmed_admin", "1");
-        setLocalAuth(true);
-        setLocalErr("");
-      } else {
-        setLocalErr("Incorrect password. Please try again.");
-      }
+      setAdminErr("");
+      setAdminSigningIn(true);
+      const { error } = await signIn(adminEmail.trim(), adminPw);
+      setAdminSigningIn(false);
+      if (error) setAdminErr(error);
+      else setAdminPw("");
+      // On success the auth context updates: admins see the dashboard, others "Access Denied".
     };
 
     return (
-      <div className="pt-[78px] min-h-screen bg-nasmed-off-white flex items-center justify-center">
+      <div className="pt-[78px] min-h-screen bg-nasmed-off-white flex items-center justify-center px-4">
         <div className="bg-white rounded-2xl p-12 w-full max-w-[400px] shadow-xl text-center">
           <div className="text-4xl mb-4">🔐</div>
           <h2 className="font-heading text-nasmed-navy text-[24px] mb-1">Admin Portal</h2>
-          <p className="text-nasmed-text-muted text-sm mb-7">Enter your admin password to continue.</p>
-          <form onSubmit={handleLocalLogin} className="flex flex-col gap-4">
-            <input
-              type="password"
-              value={localPw}
-              onChange={e => setLocalPw(e.target.value)}
-              placeholder="Admin password"
-              className="py-3 px-4 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
-              autoFocus
-            />
-            {localErr && <p className="text-red-500 text-xs">{localErr}</p>}
-            <button type="submit" className="bg-nasmed-green text-white border-none py-3 px-6 rounded-lg text-[15px] font-semibold cursor-pointer hover:bg-nasmed-green-light transition-all">
-              Sign In
+          <p className="text-nasmed-text-muted text-sm mb-7">Sign in with your admin account to continue.</p>
+          <form onSubmit={handleAdminSignIn} className="flex flex-col gap-4 text-left">
+            {adminErr && (
+              <div className="bg-red-500/10 text-red-600 py-2.5 px-3.5 rounded-lg text-[13px]">{adminErr}</div>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[13px] font-semibold text-nasmed-navy">Email or Username</label>
+              <input
+                type="text"
+                value={adminEmail}
+                onChange={e => setAdminEmail(e.target.value)}
+                placeholder="admin@email.com"
+                autoComplete="username"
+                className="py-3 px-4 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
+                required
+                autoFocus
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[13px] font-semibold text-nasmed-navy">Password</label>
+              <input
+                type="password"
+                value={adminPw}
+                onChange={e => setAdminPw(e.target.value)}
+                placeholder="Admin password"
+                autoComplete="current-password"
+                className="py-3 px-4 border-[1.5px] border-nasmed-gray-light rounded-lg text-sm outline-none focus:border-nasmed-mid-blue"
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={adminSigningIn}
+              className="w-full bg-nasmed-green text-white border-none py-3 px-6 rounded-lg text-[15px] font-semibold cursor-pointer hover:bg-nasmed-green-light transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {adminSigningIn ? "Signing in..." : "Sign In"}
             </button>
           </form>
         </div>
@@ -818,7 +835,7 @@ export default function AdminPage() {
               <button
                 type="button"
                 title={sidebarCollapsed ? "Sign Out" : undefined}
-                onClick={() => { sessionStorage.removeItem("nasmed_admin"); setLocalAuth(false); if (user) signOut(); }}
+                onClick={() => { signOut(); }}
                 className={`w-full flex items-center py-2.5 text-white/60 text-[13px] font-medium cursor-pointer border-none bg-transparent text-left hover:bg-white/5 hover:text-white transition-colors mt-6 whitespace-nowrap ${sidebarCollapsed ? "justify-center px-0 gap-0" : "gap-2.5 px-5"}`}
               >
                 <span className="text-[16px] w-5 text-center flex-shrink-0">🚪</span>

@@ -7,9 +7,7 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "20"
-      - key: VITE_SUPABASE_URL
-        sync: false
-      - key: VITE_SUPABASE_ANON_KEY
+      - key: VITE_NEON_URL
         sync: false
       - key: VITE_PAYSTACK_PUBLIC_KEY
         sync: false

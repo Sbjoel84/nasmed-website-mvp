@@ -1,5 +1,5 @@
-import supabase from './supabaseClient';
-import type { Session } from '@supabase/supabase-js';
+import db from './neonClient';
+import { uploadFile } from './storage';
 
 function toUsernameBase(fullName: string): string {
   const cleaned = fullName
@@ -25,138 +25,115 @@ export interface AuthUser {
   avatar_url?: string;
 }
 
+/** Minimal session info the app needs. Neon Auth keeps the real session in a cookie. */
+export interface Session {
+  userId: string;
+  email: string;
+}
+
+// Neon Auth (Better Auth) needs the current password to change it. Members who must
+// change a temporary password right after signing in aren't asked for it again, so the
+// password used for this tab's sign-in is kept in memory only (never persisted).
+let currentSignInPassword: string | null = null;
+
+/** Better Auth reports "User already exists"; callers check for "already registered". */
+function normalizeAuthError(message: string | undefined): string {
+  if (!message) return 'An unexpected error occurred';
+  if (/already exists/i.test(message)) return 'User already registered';
+  if (/failed to fetch|networkerror|load failed/i.test(message)) {
+    return "Couldn't reach the sign-in service. Check your internet connection, disable ad blockers for this site, and try again.";
+  }
+  return message;
+}
+
+const errorMessage = (err: unknown) => normalizeAuthError(err instanceof Error ? err.message : undefined);
+
+async function loadProfile(userId: string, email: string): Promise<AuthUser> {
+  const { data: profileData } = await db
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  return {
+    id: userId,
+    email,
+    role: profileData?.role || 'member',
+    full_name: profileData?.full_name,
+    membership_type: profileData?.membership_type,
+    username: profileData?.username,
+    must_change_password: profileData?.must_change_password ?? false,
+    member_number: profileData?.member_number,
+    position: profileData?.position,
+    avatar_url: profileData?.avatar_url,
+  };
+}
+
 export const authService = {
   async signIn(credential: string, password: string): Promise<{ user: AuthUser | null; session: Session | null; error: string | null }> {
     try {
-      const isEmail = credential.includes('@');
-      let emailToUse = credential;
+      let emailToUse = credential.trim();
 
-      if (!isEmail) {
-        // 1. Try exact username match first
-        const { data: byUsername } = await supabase
-          .from('profiles')
-          .select('email')
-          .eq('username', credential)
-          .maybeSingle();
-
-        if (byUsername?.email) {
-          emailToUse = byUsername.email;
-        } else {
-          // 2. Try firstname.lastname pattern against full_name
-          let resolvedEmail: string | null = null;
-
-          if (credential.includes('.')) {
-            const [first, ...rest] = credential.split('.');
-            const last = rest.join('.');
-            if (first && last) {
-              const { data: byNameParts } = await supabase
-                .from('profiles')
-                .select('email')
-                .ilike('full_name', `%${first}%`)
-                .ilike('full_name', `%${last}%`)
-                .maybeSingle();
-              if (byNameParts?.email) resolvedEmail = byNameParts.email;
-            }
-          }
-
-          // 3. Fallback: fuzzy match on email prefix
-          if (!resolvedEmail) {
-            const { data: byEmail } = await supabase
-              .from('profiles')
-              .select('email')
-              .ilike('email', `${credential}@%`)
-              .maybeSingle();
-            if (byEmail?.email) resolvedEmail = byEmail.email;
-          }
-
-          if (resolvedEmail) {
-            emailToUse = resolvedEmail;
-          } else {
-            return { user: null, session: null, error: 'Username or email not found' };
-          }
+      if (!emailToUse.includes('@')) {
+        // Username / firstname.lastname / email-prefix lookup runs in Postgres
+        // (resolve_login_email) because visitors can't read the profiles table.
+        const { data: resolved } = await db.rpc('resolve_login_email', { credential: emailToUse });
+        if (!resolved) {
+          return { user: null, session: null, error: 'Username or email not found' };
         }
+        emailToUse = resolved as string;
       }
 
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: emailToUse,
-        password,
-      });
-
-      if (error) {
-        return { user: null, session: null, error: error.message };
+      const { data, error } = await db.auth.signIn.email({ email: emailToUse, password });
+      if (error || !data?.user) {
+        return { user: null, session: null, error: error?.message ? normalizeAuthError(error.message) : 'Invalid email or password' };
       }
 
-      if (data.user) {
-        const { data: profileData } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', data.user.id)
-          .single();
-
-        const user: AuthUser = {
-          id: data.user.id,
-          email: data.user.email || '',
-          role: profileData?.role || 'member',
-          full_name: profileData?.full_name,
-          membership_type: profileData?.membership_type,
-          username: profileData?.username,
-          must_change_password: profileData?.must_change_password ?? false,
-          member_number: profileData?.member_number,
-          position: profileData?.position,
-        };
-
-        return { user, session: data.session, error: null };
-      }
-
-      return { user: null, session: null, error: 'Unknown error occurred' };
-    } catch {
-      return { user: null, session: null, error: 'An unexpected error occurred' };
+      currentSignInPassword = password;
+      const email = data.user.email || emailToUse;
+      const user = await loadProfile(data.user.id, email);
+      return { user, session: { userId: data.user.id, email }, error: null };
+    } catch (err) {
+      return { user: null, session: null, error: errorMessage(err) };
     }
   },
 
   async signUp(email: string, password: string, fullName: string, membershipType: string): Promise<{ user: AuthUser | null; error: string | null }> {
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-            membership_type: membershipType,
-          },
+      const { data, error } = await db.auth.signUp.email({ email, password, name: fullName });
+      if (error || !data?.user) {
+        return { user: null, error: normalizeAuthError(error?.message) };
+      }
+
+      currentSignInPassword = password;
+
+      // The database creates the profile on sign-up (trigger on neon_auth.user, db/rls.sql).
+      // Membership type isn't known to that trigger; members can't change it themselves
+      // (protect_profile_fields), so admins set it on approval. Name is updated best-effort.
+      const { error: profileError } = await db
+        .from('profiles')
+        .update({ full_name: fullName })
+        .eq('id', data.user.id);
+      if (profileError) {
+        console.warn('Profile update after sign-up failed:', profileError.message);
+      }
+
+      return {
+        user: {
+          id: data.user.id,
+          email: data.user.email || email,
+          role: 'member',
+          full_name: fullName,
+          membership_type: membershipType,
         },
-      });
-
-      if (error) {
-        return { user: null, error: error.message };
-      }
-
-      if (data.user) {
-        await supabase.from('profiles').insert({
-          id: data.user.id,
-          email: data.user.email,
-          full_name: fullName,
-          membership_type: membershipType,
-          role: 'member',
-        });
-
-        const user: AuthUser = {
-          id: data.user.id,
-          email: data.user.email || '',
-          role: 'member',
-          full_name: fullName,
-          membership_type: membershipType,
-        };
-
-        return { user, error: null };
-      }
-
-      return { user: null, error: 'Unknown error occurred' };
-    } catch {
-      return { user: null, error: 'An unexpected error occurred' };
+        error: null,
+      };
+    } catch (err) {
+      return { user: null, error: errorMessage(err) };
     }
   },
 
+  /** Admin-only: creates a member account without signing the admin out. */
   async signUpMember(
     email: string,
     password: string,
@@ -167,45 +144,37 @@ export const authService = {
     position: string,
   ): Promise<{ user: AuthUser | null; error: string | null }> {
     try {
-      const { data, error } = await supabase.auth.signUp({
+      const { data, error } = await db.auth.admin.createUser({ email, password, name: fullName, role: 'user' });
+      if (error || !data?.user) return { user: null, error: normalizeAuthError(error?.message) };
+
+      const { error: profileError } = await db.from('profiles').upsert({
+        id: data.user.id,
         email,
-        password,
-        options: { data: { full_name: fullName, membership_type: membershipType } },
+        full_name: fullName,
+        membership_type: membershipType,
+        role: 'member',
+        username,
+        member_number: memberNumber,
+        position,
+        must_change_password: true,
+        status: 'active',
       });
+      if (profileError) return { user: null, error: profileError.message };
 
-      if (error) return { user: null, error: error.message };
-
-      if (data.user) {
-        await supabase.from('profiles').upsert({
+      return {
+        user: {
           id: data.user.id,
-          email: data.user.email,
+          email,
+          role: 'member',
           full_name: fullName,
           membership_type: membershipType,
-          role: 'member',
           username,
+          must_change_password: true,
           member_number: memberNumber,
           position,
-          must_change_password: true,
-          status: 'active',
-        });
-
-        return {
-          user: {
-            id: data.user.id,
-            email: data.user.email || '',
-            role: 'member',
-            full_name: fullName,
-            membership_type: membershipType,
-            username,
-            must_change_password: true,
-            member_number: memberNumber,
-            position,
-          },
-          error: null,
-        };
-      }
-
-      return { user: null, error: 'Unknown error occurred' };
+        },
+        error: null,
+      };
     } catch {
       return { user: null, error: 'An unexpected error occurred' };
     }
@@ -213,53 +182,54 @@ export const authService = {
 
   async signOut(): Promise<{ error: string | null }> {
     try {
-      const { error } = await supabase.auth.signOut();
+      currentSignInPassword = null;
+      const { error } = await db.auth.signOut({});
       return { error: error?.message || null };
     } catch {
       return { error: 'An unexpected error occurred' };
     }
   },
 
-  async getCurrentUser(): Promise<AuthUser | null> {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return null;
-
-      const { data: profileData } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
-
-      return {
-        id: user.id,
-        email: user.email || '',
-        role: profileData?.role || 'member',
-        full_name: profileData?.full_name,
-        membership_type: profileData?.membership_type,
-        username: profileData?.username,
-        must_change_password: profileData?.must_change_password ?? false,
-        member_number: profileData?.member_number,
-        position: profileData?.position,
-      };
-    } catch {
-      return null;
-    }
-  },
-
   async getSession(): Promise<Session | null> {
     try {
-      const { data: { session } } = await supabase.auth.getSession();
-      return session;
+      const { data } = await db.auth.getSession({ query: {} });
+      if (!data?.user) return null;
+      return { userId: data.user.id, email: data.user.email || '' };
     } catch {
       return null;
     }
   },
 
-  async updatePassword(newPassword: string): Promise<{ error: string | null }> {
+  async getCurrentUser(): Promise<AuthUser | null> {
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) return { error: error.message };
+      const session = await authService.getSession();
+      if (!session) return null;
+      return await loadProfile(session.userId, session.email);
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Change the signed-in user's password. Neon Auth requires the current password;
+   * when it isn't passed, the password used to sign in on this tab is used.
+   */
+  async updatePassword(newPassword: string, currentPassword?: string): Promise<{ error: string | null }> {
+    const current = currentPassword ?? currentSignInPassword;
+    if (!current) {
+      return { error: 'Please enter your current password (or sign out and sign in again).' };
+    }
+    try {
+      const { error } = await db.auth.changePassword({
+        currentPassword: current,
+        newPassword,
+        revokeOtherSessions: true,
+      });
+      if (error) {
+        if (/invalid password/i.test(error.message || '')) return { error: 'Current password is incorrect.' };
+        return { error: error.message || 'Could not change password' };
+      }
+      currentSignInPassword = newPassword;
       return { error: null };
     } catch {
       return { error: 'An unexpected error occurred' };
@@ -268,12 +238,12 @@ export const authService = {
 
   async markPasswordChanged(): Promise<{ error: string | null }> {
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return { error: 'Not authenticated' };
-      const { error } = await supabase
+      const session = await authService.getSession();
+      if (!session) return { error: 'Not authenticated' };
+      const { error } = await db
         .from('profiles')
         .update({ must_change_password: false })
-        .eq('id', user.id);
+        .eq('id', session.userId);
       if (error) return { error: error.message };
       return { error: null };
     } catch {
@@ -281,39 +251,41 @@ export const authService = {
     }
   },
 
+  /** Emails a reset link that lands on /reset-password?token=... */
   async resetPasswordForEmail(email: string): Promise<{ error: string | null }> {
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await db.auth.requestPasswordReset({
+        email,
         redirectTo: `${window.location.origin}/reset-password`,
       });
-      if (error) return { error: error.message };
+      if (error) return { error: error.message || 'Could not send reset email' };
       return { error: null };
     } catch {
       return { error: 'An unexpected error occurred' };
     }
   },
 
-  onAuthStateChange(callback: (event: string, session: Session | null) => void) {
-    return supabase.auth.onAuthStateChange(callback);
-  },
-
-  async verifyPassword(email: string, password: string): Promise<boolean> {
+  /** Completes a reset using the token from the emailed link. */
+  async resetPasswordWithToken(token: string, newPassword: string): Promise<{ error: string | null }> {
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      return !error;
+      const { error } = await db.auth.resetPassword({ newPassword, token });
+      if (error) return { error: error.message || 'Reset link is invalid or has expired' };
+      return { error: null };
     } catch {
-      return false;
+      return { error: 'An unexpected error occurred' };
     }
   },
 
   async generateUniqueUsername(fullName: string): Promise<string> {
     const base = toUsernameBase(fullName);
-    const { data } = await supabase.from('profiles').select('username').eq('username', base).maybeSingle();
-    if (!data) return base;
+    const taken = async (candidate: string) => {
+      const { data } = await db.rpc('username_taken', { candidate });
+      return data === true;
+    };
+    if (!(await taken(base))) return base;
     for (let i = 2; i <= 99; i++) {
       const candidate = `${base}${i}`;
-      const { data: d } = await supabase.from('profiles').select('username').eq('username', candidate).maybeSingle();
-      if (!d) return candidate;
+      if (!(await taken(candidate))) return candidate;
     }
     return `${base}${Date.now()}`;
   },
@@ -326,7 +298,7 @@ export const authService = {
     membershipType: string,
   ): Promise<{ error: string | null }> {
     try {
-      const { error } = await supabase
+      const { error } = await db
         .from('profiles')
         .update({ username, member_number: memberNumber, position, membership_type: membershipType, must_change_password: true, status: 'active' })
         .eq('email', email);
@@ -339,7 +311,7 @@ export const authService = {
 
   async updateProfile(userId: string, updates: { full_name?: string }): Promise<{ error: string | null }> {
     try {
-      const { error } = await supabase.from('profiles').update(updates).eq('id', userId);
+      const { error } = await db.from('profiles').update(updates).eq('id', userId);
       if (error) return { error: error.message };
       return { error: null };
     } catch {
@@ -350,22 +322,17 @@ export const authService = {
   async uploadAvatar(userId: string, file: File): Promise<{ url: string | null; error: string | null }> {
     try {
       const ext = file.name.split('.').pop() ?? 'jpg';
-      const fileName = `${userId}.${ext}`;
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(fileName, file, { upsert: true });
-      if (uploadError) return { url: null, error: uploadError.message };
-      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(fileName);
-      return { url: publicUrl, error: null };
-    } catch {
-      return { url: null, error: 'Upload failed' };
+      const url = await uploadFile('avatars', `${userId}.${ext}`, file);
+      return { url, error: null };
+    } catch (err) {
+      return { url: null, error: err instanceof Error ? err.message : 'Upload failed' };
     }
   },
 
   async setInitialUsername(email: string, fullName: string): Promise<void> {
     try {
       const username = await authService.generateUniqueUsername(fullName);
-      await supabase.from('profiles').update({ username }).eq('email', email);
+      await db.from('profiles').update({ username }).eq('email', email);
     } catch { /* best-effort */ }
   },
 };

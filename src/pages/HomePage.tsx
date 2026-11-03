@@ -8,7 +8,7 @@ import hero5 from "@/assets/hero-5.jpg";
 import swearingIn from "@/assets/swearing-in.jpg";
 import cacHandover from "@/assets/cac-handover.jpg";
 import aboutImg from "@/assets/cac-handover.jpg";
-import supabase from "@/lib/supabaseClient";
+import db from "@/lib/neonClient";
 import newsService, { NewsPost, NewsEvent } from "@/services/newsService";
 
 const heroSlides = [
@@ -45,13 +45,9 @@ export default function HomePage() {
   }, [nextSlide]);
 
   useEffect(() => {
-    supabase
-      .from("profiles")
-      .select("*", { count: "exact", head: true })
-      .eq("role", "member")
-      .eq("status", "active")
-      .then(({ count }) => { if (count !== null) setMemberCount(count); })
-      .catch(() => {});
+    // Visitors can't read profiles (RLS), so the count comes from a public function.
+    db.rpc("active_member_count")
+      .then(({ data }) => { if (typeof data === "number") setMemberCount(data); }, () => {});
 
     newsService.getAllPosts()
       .then(posts => setLiveNews(posts.slice(0, 3)))

@@ -5,7 +5,7 @@ import PageHeader from "@/components/PageHeader";
 import { applicationService } from "@/services/applicationService";
 import transactionService from "@/services/transactionService";
 import authService from "@/lib/authService";
-import supabase from "@/lib/supabaseClient";
+import { uploadFile } from "@/lib/storage";
 import MembershipCertificate from "@/components/MembershipCertificate";
 import MemberBenefitsSection from "@/components/MemberBenefitsSection";
 
@@ -188,9 +188,7 @@ export default function MembershipPage() {
     try {
       const ext = file.name.split(".").pop();
       const fileName = `receipts/contrib-${simplePayTxnRef || Date.now()}.${ext}`;
-      const { error: uploadErr } = await supabase.storage.from("receipts").upload(fileName, file, { upsert: true });
-      if (uploadErr) throw uploadErr;
-      const { data: { publicUrl } } = supabase.storage.from("receipts").getPublicUrl(fileName);
+      const publicUrl = await uploadFile("receipts", fileName, file);
       setSimpleReceiptUrl(publicUrl);
       setSimpleReceiptName(file.name);
       if (simplePayTxnRef) {
@@ -198,7 +196,7 @@ export default function MembershipPage() {
       }
       toast.success("Receipt uploaded!");
     } catch {
-      setSimpleReceiptError("Upload failed. Ensure a 'receipts' bucket exists in Supabase, or email receipt to info@nasmed.org.");
+      setSimpleReceiptError("Upload failed. Please email your receipt to info@nasmed.org.");
     } finally {
       setSimpleReceiptUploading(false);
     }
@@ -277,13 +275,13 @@ export default function MembershipPage() {
       if (code === '42P01' || msg.toLowerCase().includes('relation') || msg.toLowerCase().includes('does not exist')) {
         // PostgreSQL 42P01 = undefined_table
         toast.error(
-          'The "applications" table is missing from your Supabase database. Run supabase-complete-setup.sql in your Supabase SQL editor, then try again.',
+          'The "applications" table is missing from the database. Run `npm run db:schema`, then try again.',
           { duration: 10000 }
         );
       } else if (code === '42501' || code === 'PGRST301' || msg.toLowerCase().includes('row-level security') || msg.toLowerCase().includes('permission denied')) {
         // RLS blocking the insert
         toast.error(
-          'Database permission denied. The RLS policy on the applications table may be missing. Run supabase-complete-setup.sql again.',
+          'Database permission denied. The access policies may be missing. Run `npm run db:rls`, then try again.',
           { duration: 10000 }
         );
       } else if (code === '23505' || msg.toLowerCase().includes('duplicate') || msg.toLowerCase().includes('unique')) {
@@ -332,9 +330,7 @@ export default function MembershipPage() {
       const ref = bankRefInput.trim() || `BNK-${currentAppId || Date.now()}`;
       setBankTxnRef(ref);
       const fileName = `receipts/member-${ref}.${ext}`;
-      const { error: uploadErr } = await supabase.storage.from("receipts").upload(fileName, file, { upsert: true });
-      if (uploadErr) throw uploadErr;
-      const { data: { publicUrl } } = supabase.storage.from("receipts").getPublicUrl(fileName);
+      const publicUrl = await uploadFile("receipts", fileName, file);
       setBankReceiptUrl(publicUrl);
       setBankReceiptName(file.name);
       saveTransaction(ref, "Bank Transfer", "awaiting_confirmation");
