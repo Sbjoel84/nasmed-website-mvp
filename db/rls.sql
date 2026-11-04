@@ -123,16 +123,33 @@ BEFORE UPDATE ON public.profiles
 FOR EACH ROW EXECUTE FUNCTION public.protect_profile_fields();
 
 
--- ── Auto-create a profile for every new Neon Auth user ────
+-- ── Link every new Neon Auth user to a profile ────────────
 -- Done in the database (like Supabase's handle_new_user) so sign-up never depends on
--- the browser managing a follow-up request. ON CONFLICT DO NOTHING: an existing
--- profile (same id or email) is left alone and never blocks the sign-up itself.
+-- the browser managing a follow-up request.
+--   * If a roster profile with this email exists and isn't linked to a login yet
+--     (db/seed-members.sql), the new user claims it: the profile takes the user's id
+--     and keeps its member number, position, tier, etc.
+--   * Otherwise a new member profile is created.
+-- ON CONFLICT DO NOTHING: never blocks the sign-up itself.
 CREATE OR REPLACE FUNCTION public.handle_new_auth_user()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  roster_id uuid;
 BEGIN
-  INSERT INTO public.profiles (id, email, full_name, role)
-  VALUES (NEW.id, lower(NEW.email), NEW.name, 'member')
-  ON CONFLICT DO NOTHING;
+  SELECT p.id INTO roster_id
+  FROM profiles p
+  WHERE lower(p.email) = lower(NEW.email)
+    AND NOT EXISTS (SELECT 1 FROM neon_auth."user" u WHERE u.id = p.id)
+  LIMIT 1;
+
+  IF roster_id IS NOT NULL THEN
+    UPDATE profiles SET id = NEW.id WHERE id = roster_id;
+    UPDATE subscriptions SET member_id = NEW.id WHERE member_id = roster_id;
+  ELSE
+    INSERT INTO profiles (id, email, full_name, role)
+    VALUES (NEW.id, lower(NEW.email), NEW.name, 'member')
+    ON CONFLICT DO NOTHING;
+  END IF;
   RETURN NEW;
 END;
 $$;
@@ -240,6 +257,14 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
    WHERE id = pub_id AND status = 'published'
 $$;
 
+-- Admin-only: which profiles have a login (vs. roster records not yet claimed).
+CREATE OR REPLACE FUNCTION public.profile_ids_with_login()
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT p.id FROM profiles p
+  JOIN neon_auth."user" u ON u.id = p.id
+  WHERE public.is_admin()
+$$;
+
 -- Functions are executable by PUBLIC by default; only expose the intended ones.
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anonymous, authenticated;
 GRANT EXECUTE ON FUNCTION
@@ -252,5 +277,6 @@ GRANT EXECUTE ON FUNCTION
   public.attach_transaction_receipt(text, text, text),
   public.increment_publication_downloads(uuid)
 TO anonymous, authenticated;
+GRANT EXECUTE ON FUNCTION public.profile_ids_with_login() TO authenticated;
 
 COMMIT;

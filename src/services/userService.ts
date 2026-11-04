@@ -91,6 +91,13 @@ export const userService = {
     if (error) throw error;
   },
 
+  /** Admin-only: ids of profiles that have a login (others are unclaimed roster records). */
+  async getLoginIds(): Promise<string[]> {
+    const { data, error } = await db.rpc('profile_ids_with_login');
+    if (error) throw error;
+    return (data as string[] | null) ?? [];
+  },
+
   subscribeToChanges(callback: (payload: any) => void) {
     return poll(callback);
   },

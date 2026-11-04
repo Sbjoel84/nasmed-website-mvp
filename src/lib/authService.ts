@@ -48,6 +48,23 @@ function normalizeAuthError(message: string | undefined): string {
 
 const errorMessage = (err: unknown) => normalizeAuthError(err instanceof Error ? err.message : undefined);
 
+/**
+ * Right after sign-in/sign-up, browsers that block third-party cookies (Neon Auth runs on
+ * its own domain) can briefly return no session, so database calls would go out as an
+ * anonymous visitor and the profile would look empty (role falls back to "member").
+ * Wait until the session is active before reading anything that needs it.
+ */
+async function waitForSession(userId: string, attempts = 10): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const { data } = await db.auth.getSession({ query: {} });
+      if (data?.user?.id === userId && data.session) return true;
+    } catch { /* retry */ }
+    await new Promise(resolve => setTimeout(resolve, 300 * (i + 1)));
+  }
+  return false;
+}
+
 async function loadProfile(userId: string, email: string): Promise<AuthUser> {
   const { data: profileData } = await db
     .from('profiles')
@@ -91,6 +108,13 @@ export const authService = {
 
       currentSignInPassword = password;
       const email = data.user.email || emailToUse;
+      if (!(await waitForSession(data.user.id))) {
+        return {
+          user: null,
+          session: null,
+          error: "Signed in, but your browser didn't keep the session. Allow cookies for this site (or disable strict tracking protection) and try again.",
+        };
+      }
       const user = await loadProfile(data.user.id, email);
       return { user, session: { userId: data.user.id, email }, error: null };
     } catch (err) {
@@ -107,16 +131,10 @@ export const authService = {
 
       currentSignInPassword = password;
 
-      // The database creates the profile on sign-up (trigger on neon_auth.user, db/rls.sql).
-      // Membership type isn't known to that trigger; members can't change it themselves
-      // (protect_profile_fields), so admins set it on approval. Name is updated best-effort.
-      const { error: profileError } = await db
-        .from('profiles')
-        .update({ full_name: fullName })
-        .eq('id', data.user.id);
-      if (profileError) {
-        console.warn('Profile update after sign-up failed:', profileError.message);
-      }
+      // The database creates the profile on sign-up, or links the user to their existing
+      // roster record with the same email (trigger on neon_auth.user, db/rls.sql), so
+      // nothing more is written here. Membership type is set by admins on approval.
+      void membershipType;
 
       return {
         user: {

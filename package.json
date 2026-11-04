@@ -18,8 +18,9 @@
     "test:watch": "vitest",
     "db:schema": "node --env-file=.env.local scripts/db-apply.mjs db/schema.sql",
     "db:seed": "node --env-file=.env.local scripts/db-apply.mjs db/seed.sql",
-    "db:rls": "node --env-file=.env.local scripts/db-apply.mjs db/rls.sql",
-    "db:promote-admin": "node --env-file=.env.local scripts/promote-admin.mjs"
+    "db:rls": "node --env-file=.env.local scripts/db-apply.mjs db/rls.sql && neon data-api refresh-schema",
+    "db:promote-admin": "node --env-file=.env.local scripts/promote-admin.mjs",
+    "db:seed-members": "node --env-file=.env.local scripts/db-apply.mjs db/seed-members.sql"
   },
   "dependencies": {
     "@emailjs/browser": "^4.4.1",

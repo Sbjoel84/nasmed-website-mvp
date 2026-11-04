@@ -1,5 +1,5 @@
 -- ============================================================
--- NASMED seed content (news + events) carried over from the old
+-- NASMED seed content (news, events, publications) carried over from the old
 -- supabase-complete-setup.sql and supabase-ogm-event-2026.sql.
 -- Each row is inserted only if no row with the same title exists,
 -- so this is safe to re-run.
@@ -106,5 +106,24 @@ NASMED Secretariat',
    '/webinar%202026.jpeg', true)
 ) AS v(title, description, location, event_date, day_label, month_label, cta_text, cta_style, registration_fee, body_content, flier_url, published)
 WHERE NOT EXISTS (SELECT 1 FROM public.events e WHERE e.title = v.title);
+
+-- ── Publications (11), restored from the old admin and Publications pages ──
+-- No files existed for these, so file_url is empty; admins can attach files later.
+-- Download counts start at 0 (the old numbers were placeholders).
+INSERT INTO public.publications (title, type, description, status, access, price, created_at)
+SELECT v.* FROM (VALUES
+  ('NASMED Clinical Guidelines for Sports Injury Management', 'Guidelines', NULL, 'published', 'subscribed', '', '2024-12-01'::timestamptz),
+  ('Quarterly Sports Medicine Journal - Q4 2024', 'Journal', NULL, 'published', 'paid', '₦2,500', '2024-10-01'::timestamptz),
+  ('Concussion Management Protocol for Nigerian Athletes', 'Protocol', NULL, 'published', 'free', '', '2024-09-01'::timestamptz),
+  ('Exercise Prescription for Chronic Disease Management', 'Research', NULL, 'published', 'subscribed', '', '2024-08-01'::timestamptz),
+  ('NASMED Newsletter - January 2025', 'Newsletter', NULL, 'draft', 'free', '', '2025-01-01'::timestamptz),
+  ('Heat Acclimatisation Strategies for Sub-Saharan African Athletes', 'Research', 'A systematic review of thermoregulatory adaptations and cooling protocols in Nigerian competitive sport.', 'published', 'free', '', '2024-06-01'::timestamptz),
+  ('Concussion Management Protocols in Nigerian Grassroots Football', 'Research', 'Evaluating awareness and practice gaps in concussion identification among coaches and medical staff.', 'published', 'free', '', '2024-05-01'::timestamptz),
+  ('Nutritional Periodisation in Elite Nigerian Track Athletes', 'Research', 'Macronutrient timing and supplementation strategies aligned with training cycles.', 'published', 'free', '', '2024-04-01'::timestamptz),
+  ('Sports Medicine Policy Gaps in Nigerian Public Health Infrastructure', 'Report', 'Identifying key structural barriers to integrating sports medicine into national health planning.', 'published', 'free', '', '2024-03-01'::timestamptz),
+  ('ACL Injury Prevention in Female Nigerian Athletes', 'Research', 'Evidence-based prehabilitation protocols tailored for high-incidence sports in Nigeria.', 'published', 'free', '', '2024-02-01'::timestamptz),
+  ('Exercise Prescription for Hypertension Management', 'Research', 'A randomised controlled trial assessing structured aerobic training on blood pressure outcomes.', 'published', 'free', '', '2024-01-01'::timestamptz)
+) AS v(title, type, description, status, access, price, created_at)
+WHERE NOT EXISTS (SELECT 1 FROM public.publications p WHERE p.title = v.title);
 
 COMMIT;

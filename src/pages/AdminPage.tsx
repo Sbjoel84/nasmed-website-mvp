@@ -15,6 +15,7 @@ import transactionService from "@/services/transactionService";
 import newsService, { NewsPost, NewsEvent, Poster } from "@/services/newsService";
 import eventRegistrationService, { EventRegistration } from "@/services/eventRegistrationService";
 import subscriptionService, { Subscription as DbSubscription } from "@/services/subscriptionService";
+import { poll } from "@/lib/poll";
 
 // ── Display types matching existing JSX field references ──
 interface DisplayApp {
@@ -182,6 +183,9 @@ export default function AdminPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [applications, setApplications] = useState<DisplayApp[]>([]);
   const [members, setMembers] = useState<DisplayMember[]>([]);
+  const [loginIds, setLoginIds] = useState<Set<string>>(new Set());
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
+  const [reloadKey, setReloadKey] = useState(0);
   const [publications, setPublications] = useState<DisplayPub[]>([]);
   const [transactions, setTransactions] = useState<DisplayTxn[]>([]);
   const [eventRegistrations, setEventRegistrations] = useState<DisplayEventReg[]>([]);
@@ -425,57 +429,60 @@ export default function AdminPage() {
     return () => clearTimeout(timer);
   }, [certToSend]);
 
-  // Real-time data loading
+  // Data loading: everything comes from the database, re-fetched every 20s while visible.
+  // A failed load never blanks what's already on screen; it's reported in a banner and
+  // retried once after re-checking the session (covers a session that wasn't ready yet).
   useEffect(() => {
     if (!canAccess) return;
+    let cancelled = false;
+
+    const load = async <T,>(label: string, fetcher: () => Promise<T>, apply: (data: T) => void) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const data = await fetcher();
+          if (cancelled) return;
+          apply(data);
+          setLoadErrors(prev => {
+            if (!(label in prev)) return prev;
+            const next = { ...prev };
+            delete next[label];
+            return next;
+          });
+          return;
+        } catch (err) {
+          if (attempt === 0) {
+            await authService.getSession();
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            continue;
+          }
+          const message = err instanceof Error ? err.message : (err as { message?: string })?.message || String(err);
+          console.error(`Admin: loading ${label} failed:`, err);
+          if (!cancelled) setLoadErrors(prev => ({ ...prev, [label]: message }));
+        }
+      }
+    };
 
     const loadAll = () => {
-      applicationService.getAll().then(data => setApplications(data.map(toDisplayApp))).catch(() => {});
-      userService.getAll().then(data => setMembers(data.filter(p => p.role === "member").map(toDisplayMember))).catch(() => {});
-      publicationService.getAll().then(data => setPublications(data.map(d => toDisplayPub(d as unknown as Record<string, unknown>)))).catch(() => {});
-      transactionService.getAll().then(data => setTransactions(data.map(d => toDisplayTxn(d as unknown as Record<string, unknown>)))).catch(() => {});
-      newsService.getAllPostsAdmin().then(data => setNewsPosts(data)).catch(() => {});
-      newsService.getAllEventsAdmin().then(data => setNewsEvents(data)).catch(() => {});
-      newsService.getAllPostersAdmin().then(data => setPosters(data)).catch(() => {});
-      eventRegistrationService.getAll().then(data => setEventRegistrations(data.map(toDisplayEventReg))).catch(() => {});
-      subscriptionService.getAll().then(data => setDbSubscriptions(data)).catch(() => {});
+      load("applications", () => applicationService.getAll(), data => setApplications(data.map(toDisplayApp)));
+      load("members", () => userService.getAll(), data => setMembers(data.filter(p => p.role === "member").map(toDisplayMember)));
+      load("member logins", () => userService.getLoginIds(), ids => setLoginIds(new Set(ids)));
+      load("publications", () => publicationService.getAll(), data => setPublications(data.map(d => toDisplayPub(d as unknown as Record<string, unknown>))));
+      load("transactions", () => transactionService.getAll(), data => setTransactions(data.map(d => toDisplayTxn(d as unknown as Record<string, unknown>))));
+      load("news", () => newsService.getAllPostsAdmin(), data => setNewsPosts(data));
+      load("events", () => newsService.getAllEventsAdmin(), data => setNewsEvents(data));
+      load("posters", () => newsService.getAllPostersAdmin(), data => setPosters(data));
+      load("event registrations", () => eventRegistrationService.getAll(), data => setEventRegistrations(data.map(toDisplayEventReg)));
+      load("subscriptions", () => subscriptionService.getAll(), data => setDbSubscriptions(data));
     };
 
     loadAll();
-
-    const appSub = applicationService.subscribeToChanges(() => {
-      applicationService.getAll().then(data => setApplications(data.map(toDisplayApp))).catch(() => {});
-    });
-    const memberSub = userService.subscribeToChanges(() => {
-      userService.getAll().then(data => setMembers(data.filter(p => p.role === "member").map(toDisplayMember))).catch(() => {});
-    });
-    const pubSub = publicationService.subscribeToChanges(() => {
-      publicationService.getAll().then(data => setPublications(data.map(d => toDisplayPub(d as unknown as Record<string, unknown>)))).catch(() => {});
-    });
-    const txnSub = transactionService.subscribeToChanges(() => {
-      transactionService.getAll().then(data => setTransactions(data.map(d => toDisplayTxn(d as unknown as Record<string, unknown>)))).catch(() => {});
-    });
-    const newsSub = newsService.subscribeToPostChanges(() => {
-      newsService.getAllPostsAdmin().then(data => setNewsPosts(data)).catch(() => {});
-    });
-    const eventSub = newsService.subscribeToEventChanges(() => {
-      newsService.getAllEventsAdmin().then(data => setNewsEvents(data)).catch(() => {});
-    });
-    const posterSub = newsService.subscribeToPosterChanges(() => {
-      newsService.getAllPostersAdmin().then(data => setPosters(data)).catch(() => {});
-    });
-    const evRegSub = eventRegistrationService.subscribeToChanges(() => {
-      eventRegistrationService.getAll().then(data => setEventRegistrations(data.map(toDisplayEventReg))).catch(() => {});
-    });
-    const subSub = subscriptionService.subscribeToChanges(() => {
-      subscriptionService.getAll().then(data => setDbSubscriptions(data)).catch(() => {});
-    });
+    const sub = poll(loadAll);
 
     return () => {
-      [appSub, memberSub, pubSub, txnSub, newsSub, eventSub, evRegSub, subSub, posterSub]
-        .forEach(sub => sub.unsubscribe());
+      cancelled = true;
+      sub.unsubscribe();
     };
-  }, [canAccess]);
+  }, [canAccess, reloadKey]);
 
   if (!loading && !user) {
     const handleAdminSignIn = async (e: React.FormEvent) => {
@@ -847,6 +854,26 @@ export default function AdminPage() {
 
         {/* Content */}
         <div className="flex-1 min-w-0 p-6 md:p-9 overflow-x-hidden">
+
+          {Object.keys(loadErrors).length > 0 && (
+            <div className="bg-red-500/10 border border-red-500/30 text-red-700 rounded-xl p-4 mb-6 text-[13px] flex items-start justify-between gap-4">
+              <div>
+                <strong>Some data couldn't be loaded from the database</strong> (what's shown may be incomplete):
+                <ul className="mt-1.5 list-disc pl-5">
+                  {Object.entries(loadErrors).map(([label, msg]) => (
+                    <li key={label}><span className="font-semibold">{label}</span>: {msg}</li>
+                  ))}
+                </ul>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setLoadErrors({}); setReloadKey(k => k + 1); }}
+                className="bg-red-600 text-white border-none py-2 px-4 rounded-lg text-[13px] font-semibold cursor-pointer hover:bg-red-700 shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* ── Dashboard ── */}
           {activeSection === "dashboard" && (
@@ -1852,12 +1879,15 @@ export default function AdminPage() {
           {activeSection === "credentials" && (
             <>
               <h2 className="font-heading text-[26px] text-nasmed-navy mb-1.5">Member Credentials</h2>
-              <p className="text-nasmed-text-muted text-sm mb-7">View and manage member login credentials for the Member Portal.</p>
+              <p className="text-nasmed-text-muted text-sm mb-7">
+                Members without a login activate it by choosing <strong>Create account</strong> on the Member Portal with their registered email.
+                Their account is then linked to their member record automatically. Passwords are chosen by members and never shown here.
+              </p>
 
               <div className="bg-white rounded-[14px] p-6 shadow-sm">
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse">
-                    <thead><tr>{["ID", "Name", "Position", "Username", "Password", "Must Change", "Status"].map(h => <th key={h} className="text-left py-2.5 px-3 text-xs font-semibold text-nasmed-text-muted tracking-wide uppercase border-b-2 border-nasmed-gray-light">{h}</th>)}</tr></thead>
+                    <thead><tr>{["ID", "Name", "Position", "Username", "Email", "Login", "Status"].map(h => <th key={h} className="text-left py-2.5 px-3 text-xs font-semibold text-nasmed-text-muted tracking-wide uppercase border-b-2 border-nasmed-gray-light">{h}</th>)}</tr></thead>
                     <tbody>
                       {members.map(m => (
                         <tr key={m._dbId || m.id} className="hover:bg-nasmed-off-white">
@@ -1865,8 +1895,12 @@ export default function AdminPage() {
                           <td className="py-3 px-3 text-[13px] font-semibold">{m.name}</td>
                           <td className="py-3 px-3 text-xs text-nasmed-text-muted">{m.position || m.prof}</td>
                           <td className="py-3 px-3"><code className="bg-nasmed-off-white py-0.5 px-2 rounded text-xs">{m.username}</code></td>
-                          <td className="py-3 px-3"><code className="bg-nasmed-off-white py-0.5 px-2 rounded text-xs">{m.password}</code></td>
-                          <td className="py-3 px-3"><span className={`text-[11px] font-bold ${m.mustChange ? "text-amber-600" : "text-nasmed-green"}`}>{m.mustChange ? "YES" : "No"}</span></td>
+                          <td className="py-3 px-3 text-xs text-nasmed-text-muted">{m.email}</td>
+                          <td className="py-3 px-3">
+                            {loginIds.has(m._dbId)
+                              ? <span className="text-[11px] font-bold text-nasmed-green">Activated</span>
+                              : <span className="text-[11px] font-bold text-amber-600">Not yet</span>}
+                          </td>
                           <td className="py-3 px-3">{statusBadge(m.status)}</td>
                         </tr>
                       ))}
