@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import PasswordInput from "@/components/PasswordInput";
 import AdminSettings from "@/components/admin/AdminSettings";
+import Avatar from "@/components/admin/Avatar";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -823,10 +824,18 @@ export default function AdminPage() {
           {/* Header + toggle */}
           <div className={`flex items-center border-b border-white/10 py-5 flex-shrink-0 ${sidebarCollapsed ? "justify-center px-3" : "justify-between px-5"}`}>
             {!sidebarCollapsed && (
-              <div className="overflow-hidden whitespace-nowrap">
-                <h3 className="text-white text-[14px] font-bold leading-tight">NASMED Admin</h3>
-                <p className="text-white/40 text-[11px] mt-0.5">Management Portal</p>
-              </div>
+              <button
+                type="button"
+                title="Account settings"
+                onClick={() => setActiveSection("settings")}
+                className="flex items-center gap-2.5 overflow-hidden whitespace-nowrap bg-transparent border-none p-0 text-left cursor-pointer"
+              >
+                <Avatar url={user?.avatar_url} name={user?.full_name || user?.email} className="w-10 h-10 text-base" />
+                <span className="overflow-hidden">
+                  <span className="block text-white text-[14px] font-bold leading-tight truncate max-w-[130px]">{user?.full_name || "NASMED Admin"}</span>
+                  <span className="block text-white/40 text-[11px] mt-0.5">Management Portal</span>
+                </span>
+              </button>
             )}
             <button
               type="button"

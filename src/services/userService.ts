@@ -17,6 +17,7 @@ export interface Profile {
   username?: string;
   must_change_password?: boolean;
   member_number?: string;
+  avatar_url?: string;
 }
 
 export const userService = {
