@@ -112,7 +112,10 @@ export const authService = {
 
       const { data, error } = await db.auth.signIn.email({ email: emailToUse, password });
       if (error || !data?.user) {
-        return { user: null, session: null, error: error?.message ? normalizeAuthError(error.message) : 'Invalid email or password' };
+        return { user: null, session: null, error: error?.message
+          ? normalizeAuthError(error.message)
+          // A wrong password always comes with a message; none means no real answer.
+          : "The sign-in service didn't respond correctly. Your password may be fine; please contact the site administrator." };
       }
 
       currentSignInPassword = password;
