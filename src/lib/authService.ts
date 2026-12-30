@@ -257,13 +257,15 @@ export const authService = {
         revokeOtherSessions: true,
       });
       if (error) {
-        if (/invalid password/i.test(error.message || '')) return { error: 'Current password is incorrect.' };
+        if (/invalid (email or )?password/i.test(error.message || '')) return { error: 'Current password is incorrect.' };
         return { error: error.message || 'Could not change password' };
       }
       currentSignInPassword = newPassword;
       return { error: null };
-    } catch {
-      return { error: 'An unexpected error occurred' };
+    } catch (err) {
+      // The client throws on some failures instead of returning them.
+      const message = errorMessage(err);
+      return { error: /invalid (email or )?password/i.test(message) ? 'Current password is incorrect.' : message };
     }
   },
 

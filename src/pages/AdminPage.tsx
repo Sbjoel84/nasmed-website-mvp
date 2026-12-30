@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import PasswordInput from "@/components/PasswordInput";
+import AdminSettings from "@/components/admin/AdminSettings";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -795,6 +796,7 @@ export default function AdminPage() {
     { key: "subscriptions", icon: "💳", label: "Subscriptions" },
     { key: "transactions", icon: "💰", label: "Transactions" },
     { key: "credentials", icon: "🔑", label: "Credentials" },
+    { key: "settings", icon: "⚙️", label: "Settings" },
   ];
 
   const filterRows = (rows: unknown[], keys: string[]) => {
@@ -1887,6 +1889,9 @@ export default function AdminPage() {
               </div>
             </>
           )}
+
+          {/* ── Settings ── */}
+          {activeSection === "settings" && <AdminSettings />}
 
           {/* ── Credentials ── */}
           {activeSection === "credentials" && (
