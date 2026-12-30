@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import PasswordInput from "@/components/PasswordInput";
 import { toast } from "sonner";
 import { Link, useNavigate } from "react-router-dom";
 import logo from "@/assets/nasmed-logo.png";
@@ -199,8 +200,7 @@ export default function MemberLoginPage() {
 
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-semibold text-nasmed-navy">New Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={forcedNewPass}
                 onChange={e => setForcedNewPass(e.target.value)}
                 placeholder="At least 8 characters"
@@ -211,8 +211,7 @@ export default function MemberLoginPage() {
 
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-semibold text-nasmed-navy">Confirm New Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={forcedConfPass}
                 onChange={e => setForcedConfPass(e.target.value)}
                 placeholder="Repeat your new password"
@@ -353,8 +352,7 @@ export default function MemberLoginPage() {
             <div className="flex flex-col gap-4 max-w-[520px]">
               <div className="flex flex-col gap-1.5">
                 <label className="text-[13px] font-semibold text-nasmed-navy">Current Password</label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={oldPass}
                   onChange={e => { setOldPass(e.target.value); setPassErr(""); }}
                   placeholder="Your current password"
@@ -364,8 +362,7 @@ export default function MemberLoginPage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-[13px] font-semibold text-nasmed-navy">New Password</label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={newPass}
                   onChange={e => { setNewPass(e.target.value); setPassErr(""); }}
                   placeholder="Min 8 characters"
@@ -375,8 +372,7 @@ export default function MemberLoginPage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-[13px] font-semibold text-nasmed-navy">Confirm New Password</label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={confPass}
                   onChange={e => { setConfPass(e.target.value); setPassErr(""); }}
                   placeholder="Repeat new password"
@@ -463,8 +459,7 @@ export default function MemberLoginPage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-[13px] font-semibold text-nasmed-navy">Password</label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={suPass}
                   onChange={e => setSuPass(e.target.value)}
                   placeholder="Min 8 characters"
@@ -475,8 +470,7 @@ export default function MemberLoginPage() {
               </div>
               <div className="flex flex-col gap-1.5">
                 <label className="text-[13px] font-semibold text-nasmed-navy">Confirm Password</label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={suConf}
                   onChange={e => setSuConf(e.target.value)}
                   placeholder="Repeat your password"
@@ -583,8 +577,7 @@ export default function MemberLoginPage() {
                       Forgot password?
                     </button>
                   </div>
-                  <input
-                    type="password"
+                  <PasswordInput
                     value={password}
                     onChange={e => setPassword(e.target.value)}
                     placeholder="Enter your password"

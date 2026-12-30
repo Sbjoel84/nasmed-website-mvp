@@ -1,4 +1,5 @@
 import { useState } from "react";
+import PasswordInput from "@/components/PasswordInput";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import logo from "@/assets/nasmed-logo.png";
@@ -62,8 +63,7 @@ export default function ResetPasswordPage() {
             )}
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-semibold text-nasmed-navy">New Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={newPassword}
                 onChange={e => setNewPassword(e.target.value)}
                 placeholder="Min 8 characters"
@@ -73,8 +73,7 @@ export default function ResetPasswordPage() {
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-semibold text-nasmed-navy">Confirm New Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={confirmPassword}
                 onChange={e => setConfirmPassword(e.target.value)}
                 placeholder="Repeat your new password"

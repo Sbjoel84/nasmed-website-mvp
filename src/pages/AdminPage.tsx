@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import PasswordInput from "@/components/PasswordInput";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -524,8 +525,7 @@ export default function AdminPage() {
             </div>
             <div className="flex flex-col gap-1.5">
               <label className="text-[13px] font-semibold text-nasmed-navy">Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 value={adminPw}
                 onChange={e => setAdminPw(e.target.value)}
                 placeholder="Admin password"
