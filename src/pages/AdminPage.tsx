@@ -626,8 +626,10 @@ export default function AdminPage() {
     applicationService.updateStatus(id, newStatus as "approved" | "rejected").catch(() => {});
     if (action !== "approve") {
       const email = applications.find(a => a.id === id)?.email.trim().toLowerCase();
+      // The account stays pending if the same person has another application in play.
+      const hasOther = applications.some(a => a.id !== id && a.status !== "rejected" && a.email.trim().toLowerCase() === email);
       // Only touches someone still awaiting approval, never an existing member.
-      if (email) userService.rejectPending(email).catch(() => {});
+      if (email && !hasOther) userService.rejectPending(email).catch(() => {});
       toast.success("Application rejected.");
     }
   };

@@ -8,6 +8,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { LoadingScreen } from "@/components/ui/loading-spinner";
 import { publicationService, Publication } from "@/services/publicationService";
 import authService from "@/lib/authService";
+import applicationService from "@/services/applicationService";
 
 export default function MemberLoginPage() {
   const { user, signIn, signUp, loading: authLoading, isAdmin, updatePassword, markPasswordChanged, mustChangePassword, signOut } = useAuth();
@@ -88,6 +89,18 @@ export default function MemberLoginPage() {
       return;
     }
     authService.setInitialUsername(suEmail.trim(), suName.trim()).catch(() => {});
+    // A new (not yet approved) account needs an application, or admins can't see it.
+    // Existing members claiming their record are already active and are skipped.
+    authService.getCurrentUser()
+      .then(account => account?.status === "pending" && applicationService.create({
+        full_name: suName.trim(), email: suEmail.trim().toLowerCase(), phone: "",
+        profession: "", membership_type: "Professional Member", state: "",
+        qualifications: "", workplace: "",
+        referee1_name: "", referee1_email: "", referee1_phone: "",
+        referee2_name: "", referee2_email: "", referee2_phone: "",
+        statement: "Account created on the login page. The membership form has not been filled in.",
+      }))
+      .catch(err => console.error("Could not file the application:", err));
     toast.success("Account created! Welcome to NASMED.");
     // The redirect effect above sends the new user to their dashboard.
   };
