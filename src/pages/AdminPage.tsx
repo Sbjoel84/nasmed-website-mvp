@@ -26,6 +26,7 @@ interface DisplayApp {
   referee2: { name: string; email: string; mobile: string };
   statement: string; payment: string; submitted: string;
   receiptUrl?: string; receiptName?: string;
+  admissionLetterUrl?: string;
 }
 
 interface DisplayMember {
@@ -74,7 +75,9 @@ function toDisplayApp(a: Application): DisplayApp {
     statement: a.statement || "",
     payment: a.payment_status === "paid" ? "Paid" : "Pending",
     submitted: new Date(a.created_at).toLocaleDateString("en-GB"),
-    receiptUrl: (a as unknown as Record<string, string>).payment_receipt_url || undefined,
+    receiptUrl: a.payment_receipt_url || undefined,
+    receiptName: a.payment_receipt_url ? `receipt.${a.payment_receipt_url.split(".").pop()}` : undefined,
+    admissionLetterUrl: a.admission_letter_url || undefined,
   };
 }
 
@@ -464,7 +467,7 @@ export default function AdminPage() {
 
     const loadAll = () => {
       load("applications", () => applicationService.getAll(), data => setApplications(data.map(toDisplayApp)));
-      load("members", () => userService.getAll(), data => setMembers(data.filter(p => p.role === "member").map(toDisplayMember)));
+      load("members", () => userService.getAll(), data => setMembers(data.filter(p => p.role === "member" && !["pending", "rejected"].includes(p.status)).map(toDisplayMember)));
       load("member logins", () => userService.getLoginIds(), ids => setLoginIds(new Set(ids)));
       load("publications", () => publicationService.getAll(), data => setPublications(data.map(d => toDisplayPub(d as unknown as Record<string, unknown>))));
       load("transactions", () => transactionService.getAll(), data => setTransactions(data.map(d => toDisplayTxn(d as unknown as Record<string, unknown>))));
@@ -586,8 +589,13 @@ export default function AdminPage() {
         const memberNumber = `NASMED/${year}/${seq}`;
         const username = await authService.generateUniqueUsername(app.name);
         const nasmedEmail = `${username}@nasmed.com`;
-        await authService.activateMember(app.email, username, memberNumber, "Member", app.tier);
-        setApprovedCreds({ name: app.name, username, nasmedEmail, memberNumber, password: "nasmed2024!" });
+        const { error } = await authService.activateMember(app.email, username, memberNumber, "Member", app.tier);
+        if (error) {
+          setApprovingId(null);
+          toast.error(`Could not approve ${app.name}: ${error}`);
+          return;
+        }
+        setApprovedCreds({ name: app.name, username, nasmedEmail, memberNumber, password: "The one they chose when applying" });
         const newMember: DisplayMember = {
           id: memberNumber,
           _dbId: "",
@@ -601,7 +609,7 @@ export default function AdminPage() {
           joined: new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" }),
           status: "active",
           position: "Member",
-          mustChange: true,
+          mustChange: false,
         };
         setMembers(prev => prev.some(m => m.email === app.email) ? prev : [newMember, ...prev]);
         setApprovingId(null);
@@ -614,7 +622,12 @@ export default function AdminPage() {
     setApplications(prev => prev.map(a => a.id === id ? { ...a, status: newStatus } : a));
     if (viewApp?.id === id) setViewApp(prev => prev ? { ...prev, status: newStatus } : null);
     applicationService.updateStatus(id, newStatus as "approved" | "rejected").catch(() => {});
-    if (action !== "approve") toast.success("Application rejected & member notified.");
+    if (action !== "approve") {
+      const email = applications.find(a => a.id === id)?.email.trim().toLowerCase();
+      // Only touches someone still awaiting approval, never an existing member.
+      if (email) userService.rejectPending(email).catch(() => {});
+      toast.success("Application rejected.");
+    }
   };
 
   const addMember = async () => {
@@ -1947,6 +1960,13 @@ export default function AdminPage() {
                 <p className="text-[11px] font-bold tracking-[2px] uppercase text-nasmed-mid-blue mb-3">Candidate Statement</p>
                 <div className="border border-nasmed-gray-light rounded-lg p-4 bg-nasmed-off-white/40 text-sm">{viewApp.statement}</div>
               </div>
+
+              {viewApp.admissionLetterUrl && (
+                <div className="mt-6">
+                  <p className="text-[11px] font-bold tracking-[2px] uppercase text-nasmed-mid-blue mb-3">Admission Letter</p>
+                  <a href={viewApp.admissionLetterUrl} target="_blank" rel="noopener noreferrer" className="text-[13px] font-semibold text-nasmed-mid-blue hover:underline">Open admission letter ↗</a>
+                </div>
+              )}
 
               {/* Payment Receipt */}
               <div className="mt-6">

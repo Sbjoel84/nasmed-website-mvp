@@ -12,7 +12,7 @@ export interface Profile {
   state?: string;
   position?: string;
   role: 'admin' | 'member';
-  status: 'active' | 'inactive' | 'suspended';
+  status: 'active' | 'inactive' | 'suspended' | 'pending' | 'rejected';
   joined_date?: string;
   username?: string;
   must_change_password?: boolean;
@@ -87,6 +87,16 @@ export const userService = {
       .from('profiles')
       .update({ status })
       .eq('id', id);
+
+    if (error) throw error;
+  },
+
+  async rejectPending(email: string): Promise<void> {
+    const { error } = await db
+      .from('profiles')
+      .update({ status: 'rejected' })
+      .eq('email', email)
+      .eq('status', 'pending');
 
     if (error) throw error;
   },

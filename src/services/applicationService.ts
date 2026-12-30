@@ -22,6 +22,7 @@ export interface Application {
   status: 'pending' | 'approved' | 'rejected';
   payment_status: 'pending' | 'paid';
   payment_receipt_url?: string;
+  admission_letter_url?: string;
 }
 
 export const applicationService = {
@@ -98,6 +99,7 @@ export const applicationService = {
         referee2_email: application.referee2_email,
         referee2_phone: application.referee2_phone,
         statement: application.statement,
+        admission_letter_url: application.admission_letter_url || null,
     };
     const { error } = await db.from('applications').insert(row);
 
@@ -121,6 +123,14 @@ export const applicationService = {
     // Applicants can't update applications directly (RLS); this function only sets payment fields.
     const { error } = await db.rpc('record_application_payment', {
       app_id: id, ref: paymentRef, method: paymentMethod,
+    });
+
+    if (error) throw error;
+  },
+
+  async attachReceipt(id: string, paymentRef: string, receiptUrl: string): Promise<void> {
+    const { error } = await db.rpc('record_application_receipt', {
+      app_id: id, ref: paymentRef, url: receiptUrl,
     });
 
     if (error) throw error;

@@ -146,8 +146,9 @@ BEGIN
     UPDATE profiles SET id = NEW.id WHERE id = roster_id;
     UPDATE subscriptions SET member_id = NEW.id WHERE member_id = roster_id;
   ELSE
-    INSERT INTO profiles (id, email, full_name, role)
-    VALUES (NEW.id, lower(NEW.email), NEW.name, 'member')
+    -- New people stay 'pending' (not listed as members) until an admin approves them.
+    INSERT INTO profiles (id, email, full_name, role, status)
+    VALUES (NEW.id, lower(NEW.email), NEW.name, 'member', 'pending')
     ON CONFLICT DO NOTHING;
   END IF;
   RETURN NEW;
@@ -160,8 +161,8 @@ AFTER INSERT ON neon_auth."user"
 FOR EACH ROW EXECUTE FUNCTION public.handle_new_auth_user();
 
 -- Backfill users who signed up before this trigger existed.
-INSERT INTO public.profiles (id, email, full_name, role)
-SELECT u.id, lower(u.email), u.name, 'member'
+INSERT INTO public.profiles (id, email, full_name, role, status)
+SELECT u.id, lower(u.email), u.name, 'member', 'pending'
 FROM neon_auth."user" u
 WHERE NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = u.id)
 ON CONFLICT DO NOTHING;
@@ -244,6 +245,14 @@ RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
    WHERE id = app_id
 $$;
 
+-- Bank-transfer receipt uploaded on the membership form (applicants can't update rows).
+CREATE OR REPLACE FUNCTION public.record_application_receipt(app_id uuid, ref text, url text)
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  UPDATE applications
+     SET payment_ref = ref, payment_method = 'Bank Transfer', payment_receipt_url = url
+   WHERE id = app_id AND status = 'pending'
+$$;
+
 CREATE OR REPLACE FUNCTION public.attach_transaction_receipt(ref text, url text, name text)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   UPDATE transactions
@@ -274,6 +283,7 @@ GRANT EXECUTE ON FUNCTION
   public.username_taken(text),
   public.active_member_count(),
   public.record_application_payment(uuid, text, text),
+  public.record_application_receipt(uuid, text, text),
   public.attach_transaction_receipt(text, text, text),
   public.increment_publication_downloads(uuid)
 TO anonymous, authenticated;

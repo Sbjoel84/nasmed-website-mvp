@@ -16,6 +16,7 @@ export interface AuthUser {
   id: string;
   email: string;
   role: 'admin' | 'member';
+  status?: string;
   full_name?: string;
   membership_type?: string;
   username?: string;
@@ -65,17 +66,25 @@ async function waitForSession(userId: string, attempts = 10): Promise<boolean> {
   return false;
 }
 
+async function fetchProfileRow(userId: string, attempts = 5) {
+  // Every signed-in user has a profile, so an empty result means the request went out
+  // before the session token was ready. Retry rather than treat an admin as a member.
+  for (let i = 0; i < attempts; i++) {
+    const { data } = await db.from('profiles').select('*').eq('id', userId).maybeSingle();
+    if (data) return data;
+    if (i < attempts - 1) await new Promise(resolve => setTimeout(resolve, 400 * (i + 1)));
+  }
+  return null;
+}
+
 async function loadProfile(userId: string, email: string): Promise<AuthUser> {
-  const { data: profileData } = await db
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .maybeSingle();
+  const profileData = await fetchProfileRow(userId);
 
   return {
     id: userId,
     email,
     role: profileData?.role || 'member',
+    status: profileData?.status,
     full_name: profileData?.full_name,
     membership_type: profileData?.membership_type,
     username: profileData?.username,
@@ -141,6 +150,7 @@ export const authService = {
           id: data.user.id,
           email: data.user.email || email,
           role: 'member',
+          status: 'pending',
           full_name: fullName,
           membership_type: membershipType,
         },
@@ -316,10 +326,13 @@ export const authService = {
     membershipType: string,
   ): Promise<{ error: string | null }> {
     try {
-      const { error } = await db
-        .from('profiles')
-        .update({ username, member_number: memberNumber, position, membership_type: membershipType, must_change_password: true, status: 'active' })
-        .eq('email', email);
+      const fields = { username, member_number: memberNumber, position, membership_type: membershipType, must_change_password: false, status: 'active' };
+      const address = email.trim().toLowerCase();
+      let { data, error } = await db.from('profiles').update(fields).eq('email', address).select('id');
+      // No account yet (sign-up failed): create the record; it is claimed when they sign up.
+      if (!error && !data?.length) {
+        ({ error } = await db.from('profiles').insert({ ...fields, email: address, role: 'member' }));
+      }
       if (error) return { error: error.message };
       return { error: null };
     } catch {

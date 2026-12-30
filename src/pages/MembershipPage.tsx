@@ -105,7 +105,7 @@ export default function MembershipPage() {
     ref1Name: "", ref1Email: "", ref1Mobile: "",
     ref2Name: "", ref2Email: "", ref2Mobile: "",
     statement: "", agreed: false,
-    institution: "", programme: "", graduationDate: "", admissionLetter: "",
+    institution: "", programme: "", graduationDate: "", admissionLetter: "", admissionLetterUrl: "",
   });
 
   useEffect(() => {
@@ -182,6 +182,16 @@ export default function MembershipPage() {
     }).catch(() => {});
   };
 
+  const handleAdmissionLetter = async (file: File) => {
+    try {
+      // Stored privately, like receipts.
+      const url = await uploadFile("receipts", file.name, file);
+      setFormData(prev => ({ ...prev, admissionLetter: file.name, admissionLetterUrl: url }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Admission letter upload failed.");
+    }
+  };
+
   const handleSimpleReceiptUpload = async (file: File) => {
     setSimpleReceiptUploading(true);
     setSimpleReceiptError("");
@@ -195,8 +205,8 @@ export default function MembershipPage() {
         transactionService.updateReceiptByRef(simplePayTxnRef, publicUrl, file.name).catch(() => {});
       }
       toast.success("Receipt uploaded!");
-    } catch {
-      setSimpleReceiptError("Upload failed. Please email your receipt to info@nasmed.org.");
+    } catch (err) {
+      setSimpleReceiptError(`${err instanceof Error ? err.message : "Upload failed."} You can also email your receipt to info@nasmed.org.`);
     } finally {
       setSimpleReceiptUploading(false);
     }
@@ -222,6 +232,11 @@ export default function MembershipPage() {
       setStep(1);
       return;
     }
+    if (formData.category === "Student Membership" && !formData.admissionLetterUrl) {
+      toast.error("Please upload your admission letter.");
+      setStep(1);
+      return;
+    }
     if (!formData.agreed) {
       toast.error("Please agree to the declarations before submitting.");
       setStep(1);
@@ -237,8 +252,11 @@ export default function MembershipPage() {
         profession: formData.category,
         membership_type: formData.category,
         state: formData.state,
-        qualifications: "",
-        workplace: "",
+        qualifications: formData.category === "Student Membership"
+          ? [formData.programme, formData.graduationDate && `expected graduation ${formData.graduationDate}`].filter(Boolean).join(", ")
+          : "",
+        workplace: formData.category === "Student Membership" ? formData.institution : "",
+        admission_letter_url: formData.category === "Student Membership" ? formData.admissionLetterUrl : "",
         referee1_name: formData.ref1Name || "",
         referee1_email: formData.ref1Email || "",
         referee1_phone: formData.ref1Mobile || "",
@@ -303,7 +321,7 @@ export default function MembershipPage() {
   ];
   const planPrice = allPlans.find(p => p.tier === formData.category)?.price ?? "";
 
-  const saveTransaction = (ref: string, method: string, status: string) => {
+  const saveTransaction = (ref: string, method: string, status: string, receipt?: { url: string; name: string }) => {
     transactionService.create({
       payment_ref: ref,
       member_name: formData.fullName,
@@ -316,6 +334,8 @@ export default function MembershipPage() {
       type: "membership",
       description: "",
       application_id: currentAppId || undefined,
+      receipt_url: receipt?.url,
+      receipt_name: receipt?.name,
     }).catch(() => {});
     if (currentAppId && status === "confirmed") {
       applicationService.updatePayment(currentAppId, ref, method).catch(() => {});
@@ -333,10 +353,11 @@ export default function MembershipPage() {
       const publicUrl = await uploadFile("receipts", fileName, file);
       setBankReceiptUrl(publicUrl);
       setBankReceiptName(file.name);
-      saveTransaction(ref, "Bank Transfer", "awaiting_confirmation");
+      saveTransaction(ref, "Bank Transfer", "awaiting_confirmation", { url: publicUrl, name: file.name });
+      if (currentAppId) await applicationService.attachReceipt(currentAppId, ref, publicUrl);
       toast.success("Receipt uploaded! Admin will verify and activate your membership.");
-    } catch {
-      setBankReceiptError("Upload failed. Ensure a 'receipts' storage bucket exists in Supabase, or email your receipt to info@nasmed.org.");
+    } catch (err) {
+      setBankReceiptError(`${err instanceof Error ? err.message : "Upload failed."} You can also email your receipt to info@nasmed.org.`);
     } finally {
       setBankReceiptUploading(false);
     }
@@ -672,7 +693,7 @@ export default function MembershipPage() {
                                       : <><p className="text-sm text-nasmed-text-muted">Upload admission letter (JPG, PNG, PDF)</p><p className="text-xs text-nasmed-text-muted">Must clearly show your name, institution & programme</p></>
                                     }
                                   </div>
-                                  <input type="file" accept=".jpg,.jpeg,.png,.pdf" className="hidden" onChange={e => updateField('admissionLetter', e.target.files?.[0]?.name || "")} />
+                                  <input type="file" accept=".jpg,.jpeg,.png,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleAdmissionLetter(f); }} />
                                 </label>
                               </div>
                             </div>

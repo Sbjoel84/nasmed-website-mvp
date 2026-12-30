@@ -5,6 +5,15 @@ export default defineConfig({
   auth: true,
   // Data API: the browser queries Postgres via @neon/neon-js; access is enforced by RLS (db/rls.sql)
   dataApi: true,
+  // Object Storage: receipts are private; avatars, posters and publications are public
+  buckets: {
+    receipts: {},
+    media: { access: "public_read" },
+  },
+  // Accepts uploads from the browser (src/lib/storage.ts)
+  functions: {
+    upload: { name: "file uploads", source: "functions/upload.ts" },
+  },
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {

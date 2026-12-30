@@ -9,6 +9,8 @@ services:
         value: "20"
       - key: VITE_NEON_URL
         sync: false
+      - key: VITE_UPLOAD_URL
+        sync: false
       - key: VITE_PAYSTACK_PUBLIC_KEY
         sync: false
       - key: VITE_EMAILJS_SERVICE_ID

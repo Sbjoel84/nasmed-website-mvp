@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS public.applications (
   payment_status      TEXT DEFAULT 'pending',
   payment_ref         TEXT,
   payment_method      TEXT,
-  payment_receipt_url TEXT
+  payment_receipt_url TEXT,
+  admission_letter_url TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_applications_email  ON public.applications(email);
@@ -207,3 +208,6 @@ CREATE TABLE IF NOT EXISTS public.posters (
 );
 
 COMMIT;
+
+-- Added after the first release (safe to re-run)
+ALTER TABLE public.applications ADD COLUMN IF NOT EXISTS admission_letter_url TEXT;
