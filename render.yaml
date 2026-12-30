@@ -27,10 +27,11 @@ services:
         source: /robots.txt
         destination: /robots.txt
       # Neon Auth through the site's own origin (first-party session cookie).
-      # Must match VITE_NEON_URL's endpoint; must come before the SPA fallback.
+      # Goes through functions/authproxy.ts (Neon rejects Render's forwarded host header).
+      # Must come before the SPA fallback.
       - type: rewrite
         source: /neon-auth/*
-        destination: https://ep-cold-cherry-bd6r4nsd.neonauth.c-8.us-east-2.aws.neon.tech/neondb/auth/*
+        destination: https://br-twilight-cake-bd00upkc-authproxy.compute.c-8.us-east-2.aws.neon.tech/*
       - type: rewrite
         source: /*
         destination: /index.html

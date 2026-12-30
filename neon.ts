@@ -13,6 +13,8 @@ export default defineConfig({
   // Accepts uploads from the browser (src/lib/storage.ts)
   functions: {
     upload: { name: "file uploads", source: "functions/upload.ts" },
+    // Render's /neon-auth rewrite points here (render.yaml)
+    authproxy: { name: "sign-in relay", source: "functions/authproxy.ts" },
   },
   // Branch policy: per-branch tuning
   branch: (branch) => {
