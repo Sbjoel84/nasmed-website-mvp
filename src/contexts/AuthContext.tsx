@@ -53,7 +53,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = async (email: string, password: string) => {
     const { user, session, error } = await authService.signIn(email, password);
-    if (error) return { error };
+    if (error) {
+      // A failed switch of account may have ended the previous session.
+      if (!(await authService.getSession())) {
+        setUser(null);
+        setSession(null);
+      }
+      return { error };
+    }
     if (user) {
       setUser(user);
       if (session) setSession(session);

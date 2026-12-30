@@ -110,6 +110,13 @@ export const authService = {
         emailToUse = resolved as string;
       }
 
+      // Switching accounts: end the other session first, or the client keeps using its
+      // cached copy of it.
+      const previous = await authService.getSession();
+      if (previous && previous.email.toLowerCase() !== emailToUse.toLowerCase()) {
+        await db.auth.signOut({});
+      }
+
       const { data, error } = await db.auth.signIn.email({ email: emailToUse, password });
       if (error || !data?.user) {
         return { user: null, session: null, error: error?.message

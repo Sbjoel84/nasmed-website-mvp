@@ -51,10 +51,10 @@ export default function MemberLoginPage() {
 
   // Redirect once the user is confirmed logged in (and doesn't need to change password)
   useEffect(() => {
-    if (user && !authLoading && !mustChangePassword) {
+    if (user && !isAdmin && !authLoading && !mustChangePassword) {
       navigate("/member-dashboard");
     }
-  }, [user, authLoading, mustChangePassword]);
+  }, [user, authLoading, mustChangePassword, isAdmin]);
 
   useEffect(() => {
     if (user && !authLoading && !mustChangePassword) {
@@ -104,6 +104,7 @@ export default function MemberLoginPage() {
       setIsSubmitting(false);
     } else {
       toast.success("Login successful!");
+      navigate("/member-dashboard");
       // If must_change_password, the modal will show automatically — no redirect yet
       // The redirect happens after forced password change
     }
@@ -248,7 +249,7 @@ export default function MemberLoginPage() {
     );
   }
 
-  if (user) {
+  if (user && !isAdmin) {
     return (
       <div>
         <PageHeader breadcrumb="HOME / MEMBER PORTAL" title="Member Portal" subtitle="Your NASMED member dashboard" />
