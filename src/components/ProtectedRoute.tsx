@@ -50,7 +50,7 @@ export function ProtectedRoute({ requireAdmin = false }: ProtectedRouteProps) {
 }
 
 export function PublicRoute() {
-  const { user, loading, isAdmin, mustChangePassword } = useAuth();
+  const { user, loading, mustChangePassword } = useAuth();
 
   if (loading) {
     return <LoadingScreen message="Checking your session..." size="medium" />;
@@ -62,7 +62,8 @@ export function PublicRoute() {
   }
 
   if (user) {
-    return <Navigate to={isAdmin ? "/admin" : "/member-dashboard"} replace />;
+    // Admins too: "Member Login" leads to the member area. The admin panel is /admin.
+    return <Navigate to="/member-dashboard" replace />;
   }
 
   return <Outlet />;

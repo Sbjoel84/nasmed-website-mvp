@@ -52,13 +52,9 @@ export default function MemberLoginPage() {
   // Redirect once the user is confirmed logged in (and doesn't need to change password)
   useEffect(() => {
     if (user && !authLoading && !mustChangePassword) {
-      if (isAdmin) {
-        navigate("/admin");
-      } else {
-        navigate("/member-dashboard");
-      }
+      navigate("/member-dashboard");
     }
-  }, [user, authLoading, mustChangePassword, isAdmin]);
+  }, [user, authLoading, mustChangePassword]);
 
   useEffect(() => {
     if (user && !authLoading && !mustChangePassword) {
