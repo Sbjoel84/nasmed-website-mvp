@@ -2,6 +2,9 @@ import { useState, useEffect } from "react";
 import PasswordInput from "@/components/PasswordInput";
 import AdminSettings from "@/components/admin/AdminSettings";
 import Avatar from "@/components/admin/Avatar";
+import MemberDetails from "@/components/admin/MemberDetails";
+import MemberPasswordReset from "@/components/admin/MemberPasswordReset";
+import { Eye } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -242,6 +245,7 @@ export default function AdminPage() {
   const [pubPrice, setPubPrice] = useState("");
   const [pubFile, setPubFile] = useState<File | null>(null);
   const [editMember, setEditMember] = useState<DisplayMember | null>(null);
+  const [viewMemberId, setViewMemberId] = useState<string | null>(null);
   const [txnTypeFilter, setTxnTypeFilter] = useState<"all" | "membership" | "contribution" | "event_registration">("all");
 
   // News & Events state
@@ -1194,6 +1198,9 @@ export default function AdminPage() {
                           <td className="py-3 px-3">{statusBadge(m.status)}</td>
                           <td className="py-3 px-3">
                             <div className="flex gap-1.5">
+                              <button type="button" onClick={() => setViewMemberId(m._dbId)} disabled={!m._dbId} title="View details" aria-label={`View details of ${m.name}`} className="bg-nasmed-navy text-white border-none py-1 px-2.5 rounded cursor-pointer hover:opacity-80 flex items-center disabled:opacity-40">
+                                <Eye size={14} aria-hidden="true" />
+                              </button>
                               <button onClick={() => setEditMember(m)} className="bg-nasmed-mid-blue text-white border-none py-1 px-3 rounded text-[11px] font-semibold cursor-pointer hover:opacity-80">Edit</button>
                               <button onClick={() => deleteMember(m._dbId || m.id)} className="bg-red-500 text-white border-none py-1 px-2.5 rounded text-[11px] font-semibold cursor-pointer hover:bg-red-600">🗑</button>
                             </div>
@@ -2263,6 +2270,10 @@ export default function AdminPage() {
       )}
 
       {/* Edit Member Modal */}
+      {viewMemberId && (
+        <MemberDetails memberId={viewMemberId} hasLogin={loginIds.has(viewMemberId)} onClose={() => setViewMemberId(null)} />
+      )}
+
       {editMember && (
         <div className="fixed inset-0 bg-black/60 z-[3000] flex items-center justify-center p-4" onClick={e => { if (e.target === e.currentTarget) setEditMember(null); }}>
           <div className="bg-white rounded-2xl w-full max-w-[500px] max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
@@ -2307,6 +2318,7 @@ export default function AdminPage() {
                   </select>
                 </div>
               </div>
+              <MemberPasswordReset key={editMember._dbId} memberId={editMember._dbId} email={editMember.email} hasLogin={loginIds.has(editMember._dbId)} />
             </div>
             <div className="flex items-center gap-3 px-6 py-4 border-t border-nasmed-gray-light">
               <button onClick={() => setEditMember(null)} className="py-2.5 px-5 rounded-lg border border-nasmed-gray-light text-nasmed-navy text-[14px] font-semibold bg-white cursor-pointer hover:bg-nasmed-off-white">Cancel</button>

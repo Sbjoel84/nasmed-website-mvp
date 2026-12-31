@@ -96,6 +96,21 @@ async function loadProfile(userId: string, email: string): Promise<AuthUser> {
 }
 
 export const authService = {
+  /** Admin-only: give a member a temporary password they must change at next sign-in. */
+  async adminSetPassword(userId: string, newPassword: string): Promise<{ error: string | null }> {
+    try {
+      const { error } = await db.auth.admin.setUserPassword({ userId, newPassword });
+      if (error) return { error: normalizeAuthError(error.message) };
+      // Sign the member out everywhere the old password was used.
+      await db.auth.admin.revokeUserSessions({ userId });
+      const { error: flagError } = await db.from('profiles').update({ must_change_password: true }).eq('id', userId);
+      if (flagError) return { error: 'Password set, but the member will not be asked to change it.' };
+      return { error: null };
+    } catch (err) {
+      return { error: errorMessage(err) };
+    }
+  },
+
   async emailRegistration(email: string): Promise<'account' | 'record' | null> {
     const { data } = await db.rpc('email_registration', { candidate: email });
     return data === 'account' || data === 'record' ? data : null;
