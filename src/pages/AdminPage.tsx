@@ -188,6 +188,7 @@ export default function AdminPage() {
   const [activeSection, setActiveSection] = useState("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [applications, setApplications] = useState<DisplayApp[]>([]);
+  const [sessionReplaced, setSessionReplaced] = useState(false);
   const [members, setMembers] = useState<DisplayMember[]>([]);
   const [loginIds, setLoginIds] = useState<Set<string>>(new Set());
   const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
@@ -468,7 +469,12 @@ export default function AdminPage() {
       }
     };
 
-    const loadAll = () => {
+    const loadAll = async () => {
+      // Without this, another account's session would blank every list.
+      const stillAdmin = await authService.hasAdminAccess().catch(() => true);
+      if (cancelled) return;
+      setSessionReplaced(!stillAdmin);
+      if (!stillAdmin) return;
       load("applications", () => applicationService.getAll(), data => setApplications(data.map(toDisplayApp)));
       load("members", () => userService.getAll(), data => setMembers(data.filter(p => p.role === "member" && !["pending", "rejected"].includes(p.status)).map(toDisplayMember)));
       load("member logins", () => userService.getLoginIds(), ids => setLoginIds(new Set(ids)));
@@ -580,6 +586,12 @@ export default function AdminPage() {
 
   const handleAction = async (id: string, action: string) => {
     const newStatus = action === "approve" ? "approved" : "rejected";
+
+    if (!(await authService.hasAdminAccess())) {
+      setSessionReplaced(true);
+      toast.error("You are no longer signed in as admin. Nothing was changed.");
+      return;
+    }
 
     if (action === "approve") {
       const app = applications.find(a => a.id === id);
@@ -880,6 +892,15 @@ export default function AdminPage() {
 
         {/* Content */}
         <div className="flex-1 min-w-0 p-6 md:p-9 overflow-x-hidden">
+
+          {sessionReplaced && (
+            <div role="alert" className="bg-amber-500/10 border border-amber-500/40 text-amber-800 rounded-xl p-4 mb-6 text-[13px] flex items-center justify-between gap-4">
+              <span><strong>This browser is now signed in to a different account.</strong> The lists have stopped updating. Sign in as admin again to continue.</span>
+              <button type="button" onClick={() => window.location.reload()} className="bg-amber-600 text-white border-none py-2 px-4 rounded-lg text-[13px] font-semibold cursor-pointer shrink-0">
+                Reload
+              </button>
+            </div>
+          )}
 
           {Object.keys(loadErrors).length > 0 && (
             <div className="bg-red-500/10 border border-red-500/30 text-red-700 rounded-xl p-4 mb-6 text-[13px] flex items-start justify-between gap-4">
@@ -2054,7 +2075,7 @@ export default function AdminPage() {
               </div>
               <button
                 onClick={() => {
-                  const text = `NASMED Member Login Credentials\n\nMember No: ${approvedCreds.memberNumber}\nUsername: ${approvedCreds.username}\nNASMED ID: ${approvedCreds.nasmedEmail}\nPassword: ${approvedCreds.password}\n\nPlease log in at the NASMED Member Portal and change your password on first sign-in.`;
+                  const text = `NASMED Member Login Credentials\n\nMember No: ${approvedCreds.memberNumber}\nUsername: ${approvedCreds.username}\nNASMED ID: ${approvedCreds.nasmedEmail}\nPassword: ${approvedCreds.password}\n\nSign in at https://nasmed.ng/member-login with your username (or email) and your password.`;
                   navigator.clipboard?.writeText(text);
                   toast.success("Credentials copied to clipboard!");
                 }}

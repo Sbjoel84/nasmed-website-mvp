@@ -96,9 +96,26 @@ async function loadProfile(userId: string, email: string): Promise<AuthUser> {
 }
 
 export const authService = {
+  /**
+   * Whether database requests from this tab are still made as an admin. Signing in as
+   * someone else in another tab replaces the session, and admin data then reads as empty.
+   */
+  async hasAdminAccess(): Promise<boolean> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { data, error } = await db.rpc('is_admin');
+      // A failed request isn't a lost session; the data loads report their own errors.
+      if (error || data === true) return true;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    return false;
+  },
+
   async signIn(credential: string, password: string): Promise<{ user: AuthUser | null; session: Session | null; error: string | null }> {
     try {
       let emailToUse = credential.trim();
+      // The "NASMED ID" (name@nasmed.com) is not a mailbox: treat it as the username.
+      const nasmedId = emailToUse.match(/^([^@]+)@nasmed\.com$/i);
+      if (nasmedId) emailToUse = nasmedId[1];
 
       if (!emailToUse.includes('@')) {
         // Username / firstname.lastname / email-prefix lookup runs in Postgres
