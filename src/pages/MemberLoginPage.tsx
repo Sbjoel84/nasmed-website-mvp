@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import PasswordInput from "@/components/PasswordInput";
 import { toast } from "sonner";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import logo from "@/assets/nasmed-logo.png";
 import PageHeader from "@/components/PageHeader";
 import { useAuth } from "@/contexts/AuthContext";
@@ -13,22 +13,26 @@ import applicationService from "@/services/applicationService";
 export default function MemberLoginPage() {
   const { user, signIn, signUp, loading: authLoading, isAdmin, updatePassword, markPasswordChanged, mustChangePassword, signOut } = useAuth();
   const navigate = useNavigate();
+  // The membership form links here with ?mode=forgot or ?mode=signup and the email.
+  const [params] = useSearchParams();
+  const linkMode = params.get("mode");
+  const linkEmail = params.get("email") || "";
 
   const [credential, setCredential] = useState("");
   const [password, setPassword] = useState("");
   const [loginErr, setLoginErr] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [forgotMode, setForgotMode] = useState(false);
-  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotMode, setForgotMode] = useState(linkMode === "forgot");
+  const [forgotEmail, setForgotEmail] = useState(linkMode === "forgot" ? linkEmail : "");
   const [forgotSent, setForgotSent] = useState(false);
   const [forgotErr, setForgotErr] = useState("");
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
 
   // Create-account mode
-  const [signupMode, setSignupMode] = useState(false);
+  const [signupMode, setSignupMode] = useState(linkMode === "signup");
   const [suName, setSuName] = useState("");
-  const [suEmail, setSuEmail] = useState("");
+  const [suEmail, setSuEmail] = useState(linkMode === "signup" ? linkEmail : "");
   const [suPass, setSuPass] = useState("");
   const [suConf, setSuConf] = useState("");
   const [suErr, setSuErr] = useState("");
@@ -85,7 +89,7 @@ export default function MemberLoginPage() {
     const { error } = await signUp(suEmail.trim(), suPass, suName.trim(), "Professional Member");
     setSuSubmitting(false);
     if (error) {
-      setSuErr(/already registered/i.test(error) ? "An account with this email already exists. Sign in instead." : error);
+      setSuErr(/already registered/i.test(error) ? "You are already a registered member. Sign in instead, or use Forgot password on the sign-in form." : error);
       return;
     }
     authService.setInitialUsername(suEmail.trim(), suName.trim()).catch(() => {});

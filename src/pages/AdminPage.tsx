@@ -828,12 +828,12 @@ export default function AdminPage() {
   );
 
   return (
-    <div className="pt-[78px] bg-nasmed-off-white min-h-screen">
+    <div className="bg-nasmed-off-white min-h-screen">
       <div className="flex min-h-[calc(100vh-78px)]">
 
         {/* Sidebar */}
         <div
-          className={`bg-nasmed-navy hidden md:flex flex-col flex-shrink-0 overflow-hidden transition-[width] duration-300 ease-in-out ${sidebarCollapsed ? "w-[64px]" : "w-[240px]"}`}
+          className={`bg-nasmed-navy hidden md:flex flex-col flex-shrink-0 sticky top-[78px] self-start h-[calc(100vh-78px)] overflow-y-auto overflow-x-hidden transition-[width] duration-300 ease-in-out ${sidebarCollapsed ? "w-[64px]" : "w-[240px]"}`}
         >
           {/* Header + toggle */}
           <div className={`flex items-center border-b border-white/10 py-5 flex-shrink-0 ${sidebarCollapsed ? "justify-center px-3" : "justify-between px-5"}`}>

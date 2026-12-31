@@ -227,6 +227,16 @@ BEGIN
 END;
 $$;
 
+-- Membership form: is this email already registered?
+--   'account' = has a login, 'record' = on the member roster but no login yet.
+CREATE OR REPLACE FUNCTION public.email_registration(candidate text)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM neon_auth."user" WHERE lower(email) = lower(trim(candidate))) THEN 'account'
+    WHEN EXISTS (SELECT 1 FROM profiles WHERE lower(email) = lower(trim(candidate))) THEN 'record'
+  END
+$$;
+
 CREATE OR REPLACE FUNCTION public.username_taken(candidate text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM profiles WHERE username = candidate)
@@ -281,6 +291,7 @@ GRANT EXECUTE ON FUNCTION
   public.is_admin(),
   public.resolve_login_email(text),
   public.username_taken(text),
+  public.email_registration(text),
   public.active_member_count(),
   public.record_application_payment(uuid, text, text),
   public.record_application_receipt(uuid, text, text),

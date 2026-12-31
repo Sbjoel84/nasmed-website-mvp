@@ -85,6 +85,7 @@ export default function MembershipPage() {
   const [simpleReceiptError, setSimpleReceiptError] = useState("");
   const [simplePayTxnRef, setSimplePayTxnRef] = useState("");
   const [step, setStep] = useState(1);
+  const [registered, setRegistered] = useState<"account" | "record" | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'bank_transfer' | null>(null);
   const [bankReceiptUrl, setBankReceiptUrl] = useState("");
   const [bankReceiptName, setBankReceiptName] = useState("");
@@ -214,6 +215,22 @@ export default function MembershipPage() {
 
   const updateField = (field: string, value: string | boolean) => {
     setFormData(prev => ({ ...prev, [field]: value }));
+    if (field === "email") setRegistered(null);
+  };
+
+  // Someone already registered is sent to log in instead of applying again.
+  const isRegistered = async () => {
+    const email = formData.email.trim();
+    if (!email) return false;
+    const found = await authService.emailRegistration(email).catch(() => null);
+    setRegistered(found);
+    if (found) setStep(1);
+    return !!found;
+  };
+
+  const goNext = async () => {
+    if (step === 1 && await isRegistered()) return;
+    setStep(step + 1);
   };
 
   const handleSubmit = async () => {
@@ -245,6 +262,7 @@ export default function MembershipPage() {
 
     setIsSubmitting(true);
     try {
+      if (await isRegistered()) return;
       const app = await applicationService.create({
         full_name: formData.fullName,
         email: formData.email,
@@ -611,6 +629,26 @@ export default function MembershipPage() {
                 </div>
 
                 <div className="p-9 max-h-[50vh] overflow-y-auto">
+                  {step === 1 && registered && (
+                    <div role="alert" className="mb-5 rounded-xl border border-amber-400 bg-amber-50 p-4 text-[13px] text-amber-900">
+                      <p className="font-semibold mb-1">This email is already registered with NASMED.</p>
+                      <p className="mb-3">
+                        {registered === "account"
+                          ? "Please log in instead. If you have forgotten your password, reset it."
+                          : "Your member record is on file. Set a password for it by choosing Create account on the login page."}
+                      </p>
+                      <div className="flex flex-wrap gap-3 items-center font-semibold">
+                        {registered === "account" ? (
+                          <>
+                            <Link to="/member-login" className="rounded-lg bg-nasmed-green px-4 py-2 text-white">Log in</Link>
+                            <Link to={`/member-login?mode=forgot&email=${encodeURIComponent(formData.email.trim())}`} className="text-nasmed-mid-blue underline">Forgot password?</Link>
+                          </>
+                        ) : (
+                          <Link to={`/member-login?mode=signup&email=${encodeURIComponent(formData.email.trim())}`} className="rounded-lg bg-nasmed-green px-4 py-2 text-white">Create account</Link>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   {step === 1 && (
                     <div className="space-y-6">
                       <h4 className="text-[15px] font-bold text-nasmed-navy pb-2.5 border-b-2 border-nasmed-gray-light">1. Candidate Contact Details</h4>
@@ -951,7 +989,7 @@ export default function MembershipPage() {
                     <button onClick={() => setStep(step - 1)} className="bg-transparent text-nasmed-text-muted border-[1.5px] border-nasmed-gray-light py-3 px-6 rounded-lg text-sm font-semibold cursor-pointer hover:border-nasmed-mid-blue hover:text-nasmed-mid-blue transition-all">← Back</button>
                   ) : <div />}
                   {step < 4 ? (
-                    <button onClick={() => setStep(step + 1)} className="bg-nasmed-mid-blue text-white border-none py-3 px-7 rounded-lg text-sm font-semibold cursor-pointer hover:bg-accent transition-all">
+                    <button onClick={goNext} className="bg-nasmed-mid-blue text-white border-none py-3 px-7 rounded-lg text-sm font-semibold cursor-pointer hover:bg-accent transition-all">
                       Next →
                     </button>
                   ) : step === 4 ? (

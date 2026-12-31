@@ -96,6 +96,11 @@ async function loadProfile(userId: string, email: string): Promise<AuthUser> {
 }
 
 export const authService = {
+  async emailRegistration(email: string): Promise<'account' | 'record' | null> {
+    const { data } = await db.rpc('email_registration', { candidate: email });
+    return data === 'account' || data === 'record' ? data : null;
+  },
+
   /**
    * Whether database requests from this tab are still made as an admin. Signing in as
    * someone else in another tab replaces the session, and admin data then reads as empty.
